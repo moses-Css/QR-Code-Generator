@@ -1,1851 +1,1460 @@
-(() => {
-  const appLayout = document.getElementById("app_layout");
-  const sidebarPane = document.querySelector(".sidebar-pane");
-  const form = document.getElementById("qr_form");
-  const urlInput = document.getElementById("url_input");
-  const clearUrlBtn = document.getElementById("clear_url_btn");
-  const urlError = document.getElementById("url_error");
-  const generateBtn = document.getElementById("generate_btn");
-  const qrStage = document.getElementById("qr_stage");
-  const qrEmptyState = document.getElementById("qr_empty_state");
-  const qrPreviewImg = document.getElementById("qr_preview_img");
-  const qrResultMeta = document.getElementById("qr_result_meta");
-  const encodedUrlText = document.getElementById("encoded_url_text");
-  const exportBtn = document.getElementById("export_btn");
-  const mobileTopbar = document.getElementById("mobile_topbar");
-  const mobileExportBtn = document.getElementById("mobile_export_btn");
-  const exportPopover = document.getElementById("export_popover");
-  const exportPngBtn = document.getElementById("export_png_btn");
-  const exportSvgBtn = document.getElementById("export_svg_btn");
-  const copyUrlBtn = document.getElementById("copy_url_btn");
-  const liveAnnouncer = document.getElementById("live_announcer");
-  const styleRadios = Array.from(document.querySelectorAll('input[name="qr_style"]'));
-  const bgModeRadios = Array.from(document.querySelectorAll('input[name="bg_mode"]'));
+import {
+  clamp,
+  findAccessibleBothColors,
+  findAccessibleSingleColor,
+  getHexContrast,
+  hexToRgb,
+  hsbToRgb,
+  parseHexColor,
+  rgbToHex,
+  rgbToHsb,
+} from "./color.js";
+import {
+  bindOutsideLightDismiss,
+  bindPopoverToggle,
+  createLruCache,
+  enableHorizontalScroll,
+  positionAnchoredPopover,
+  triggerBlobDownload,
+  validateClientUrl,
+} from "./ui.js";
+import { createAsciiLoader } from "./ascii-loader.js";
+import { createLogoEditor } from "./logo-editor.js";
 
-  const fgColorBar = document.getElementById("fg_color_bar");
-  const colorDropdownBtn = document.getElementById("color_dropdown_btn");
-  const colorSwatchDot = document.getElementById("color_swatch_dot");
-  const hexInput = document.getElementById("hex_input");
-  const hexError = document.getElementById("hex_error");
-  const bgColorWrap = document.getElementById("bg_color_wrap");
-  const bgColorBar = document.getElementById("bg_color_bar");
-  const bgColorDropdownBtn = document.getElementById("bg_color_dropdown_btn");
-  const bgSwatchDot = document.getElementById("bg_swatch_dot");
-  const bgHexInput = document.getElementById("bg_hex_input");
-  const bgHexError = document.getElementById("bg_hex_error");
-  const colorContrastNote = document.getElementById("color_contrast_note");
-  const colorPopover = document.getElementById("color_popover");
-  const wheelPreviewBar = document.getElementById("wheel_preview_bar");
-  const popoverHexInput = document.getElementById("popover_hex_input");
-  const colorSvArea = document.getElementById("color_sv_area");
-  const colorHueSlider = document.getElementById("color_hue_slider");
+const DEFAULT_DEV_URL = "https://example.com";
+const COLOR_HISTORY_KEY = "qr_color_history_v2";
+const DEFAULT_SWATCHES = {
+  fg: ["#111827", "#312e81", "#1d4ed8", "#6d28d9", "#be123c", "#9a3412", "#166534", "#115e59"],
+  bg: ["#ffffff", "#eef2ff", "#eff6ff", "#f5f3ff", "#fff1f2", "#fff7ed", "#f0fdf4", "#f0fdfa"],
+};
 
-  const qrFrame = document.querySelector(".qr-frame");
-  const logoInput = document.getElementById("logo_input");
-  const logoUploadBtn = document.getElementById("logo_upload_btn");
-  const logoPlaceholderBox = document.getElementById("logo_placeholder_box");
-  const logoThumbImg = document.getElementById("logo_thumb_img");
-  const logoBtnLabel = document.getElementById("logo_btn_label");
-  const logoEditBtn = document.getElementById("logo_edit_btn");
-  const logoRemoveBtn = document.getElementById("logo_remove_btn");
-  const logoError = document.getElementById("logo_error");
+const appLayout = document.getElementById("app_layout");
+const previewPane = document.querySelector(".preview-pane");
+const sidebarPane = document.querySelector(".sidebar-pane");
+const form = document.getElementById("qr_form");
+const urlInput = document.getElementById("url_input");
+const clearUrlBtn = document.getElementById("clear_url_btn");
+const urlError = document.getElementById("url_error");
+const generateBtn = document.getElementById("generate_btn");
+const qrStage = document.getElementById("qr_stage");
+const qrFrame = document.querySelector(".qr-frame");
+const qrEmptyState = document.getElementById("qr_empty_state");
+const qrPreviewImg = document.getElementById("qr_preview_img");
+const qrAsciiLoader = document.getElementById("qr_ascii_loader");
+const qrAsciiMatrix = document.getElementById("qr_ascii_matrix");
+const qrResultMeta = document.getElementById("qr_result_meta");
+const encodedUrlText = document.getElementById("encoded_url_text");
+const copyUrlBtn = document.getElementById("copy_url_btn");
+const liveAnnouncer = document.getElementById("live_announcer");
+const styleRadios = Array.from(document.querySelectorAll('input[name="qr_style"]'));
 
-  const logoEditorDialog = document.getElementById("logo_editor_dialog");
-  const logoEditorLoading = document.getElementById("logo_editor_loading");
-  const logoEditorWorkspace = document.getElementById("logo_editor_workspace");
-  const cropStage = document.getElementById("crop_stage");
-  const cropSourceImg = document.getElementById("crop_source_img");
-  const cropFrame = document.getElementById("crop_frame");
-  const cropZoomSlider = document.getElementById("crop_zoom_slider");
-  const logoDialogCancelBtn = document.getElementById("logo_dialog_cancel_btn");
-  const logoDialogApplyBtn = document.getElementById("logo_dialog_apply_btn");
-  const mobileTrayClip = document.getElementById("mobile_tray_clip");
-  const mobileTrayInner = mobileTrayClip ? mobileTrayClip.querySelector(".mobile-tray-inner") : null;
-  const mobileToolScroll = document.getElementById("mobile_tool_scroll");
-  const styleGrid = document.querySelector(".style-grid");
-  const mobileToolBtns = Array.from(document.querySelectorAll("button.mobile-tool-btn[data-tool]"));
-  const mobileToolPanels = Array.from(document.querySelectorAll("[data-mobile-tool]"));
+const mobileTopbar = document.getElementById("mobile_topbar");
+const mobileExportBtn = document.getElementById("mobile_export_btn");
+const mobileExportLabel = document.getElementById("mobile_export_label");
+const exportPopover = document.getElementById("export_popover");
+const exportPngBtn = document.getElementById("export_png_btn");
+const exportPngMeta = document.getElementById("export_png_meta");
+const exportSvgBtn = document.getElementById("export_svg_btn");
+const exportSvgMeta = document.getElementById("export_svg_meta");
 
-  const DEFAULT_DEV_URL = "https://example.com";
+const fgColorBar = document.getElementById("fg_color_bar");
+const fgSwatchStrip = document.getElementById("fg_swatch_strip");
+const fgWheelPickerBtn = document.getElementById("fg_wheel_picker_btn");
+const fgSwatchList = document.getElementById("fg_swatch_list");
+const bgColorBar = document.getElementById("bg_color_bar");
+const bgSwatchStrip = document.getElementById("bg_swatch_strip");
+const bgWheelPickerBtn = document.getElementById("bg_wheel_picker_btn");
+const bgTransparentSwatchBtn = document.getElementById("bg_transparent_swatch_btn");
+const bgSwatchList = document.getElementById("bg_swatch_list");
 
-  let activeUrl = "";
-  let activeController = null;
-  let requestSeq = 0;
-  let hasEditedUrl = false;
-  let announceTimer = null;
-  let copyResetTimer = null;
-  let colorDebounceTimer = null;
-  let fgHex = "#111827";
-  let bgHex = "#ffffff";
-  let bgMode = "filled";
-  let activeColorTarget = "fg";
-  let pendingTriggerClose = "";
-  const hsbByTarget = {
-    fg: { h: 221, s: 56, b: 15 },
-    bg: { h: 0, s: 0, b: 100 },
-  };
-  let isDraggingSv = false;
-  let previewInFlight = false;
-  let pendingPreview = null;
-  let previewSession = 0;
-  let lastObjectUrl = "";
-  let resultObjectUrl = "";
-  let resultFilename = "qr-code.png";
-  let activeExportTrigger = null;
-  let pendingExportTriggerClose = null;
-  let isExportingSvg = false;
-  let activeLogoDataUrl = "";
-  let lastLogoFile = null;
-  let lastCropNorm = null;
+const contrastSnackbar = document.getElementById("contrast_snackbar");
+const contrastSnackbarText = document.getElementById("contrast_snackbar_text");
+const contrastFixBtn = document.getElementById("contrast_fix_btn");
+const contrastFixPopover = document.getElementById("contrast_fix_popover");
+const fixFgColorBtn = document.getElementById("fix_fg_color_btn");
+const fixBgColorBtn = document.getElementById("fix_bg_color_btn");
+const fixBothColorBtn = document.getElementById("fix_both_color_btn");
 
-  const clamp = (value, min, max) => Math.min(Math.max(value, min), max);
+const colorPopover = document.getElementById("color_popover");
+const colorSheetTitle = document.getElementById("color_sheet_title");
+const colorSheetDoneBtn = document.getElementById("color_sheet_done_btn");
+const wheelPreviewBar = document.getElementById("wheel_preview_bar");
+const popoverHexInput = document.getElementById("popover_hex_input");
+const colorSvArea = document.getElementById("color_sv_area");
+const colorHueSlider = document.getElementById("color_hue_slider");
 
-  const announcePolite = (message, delayMs = 0) => {
-    clearTimeout(announceTimer);
-    liveAnnouncer.textContent = "";
-    if (!message) return;
-    announceTimer = setTimeout(() => {
-      liveAnnouncer.textContent = message;
-    }, delayMs);
-  };
+const logoInput = document.getElementById("logo_input");
+const logoUploadBtn = document.getElementById("logo_upload_btn");
+const logoPlaceholderBox = document.getElementById("logo_placeholder_box");
+const logoThumbImg = document.getElementById("logo_thumb_img");
+const logoBtnLabel = document.getElementById("logo_btn_label");
+const logoEditBtn = document.getElementById("logo_edit_btn");
+const logoRemoveBtn = document.getElementById("logo_remove_btn");
+const logoError = document.getElementById("logo_error");
 
-  const hsbToRgb = (h, s, b) => {
-    const hue = ((h % 360) + 360) % 360;
-    const sat = clamp(s, 0, 100) / 100;
-    const val = clamp(b, 0, 100) / 100;
-    const c = val * sat;
-    const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
-    const m = val - c;
-    let r1 = 0;
-    let g1 = 0;
-    let b1 = 0;
+const mobileTrayClip = document.getElementById("mobile_tray_clip");
+const mobileTrayInner = mobileTrayClip ? mobileTrayClip.querySelector(".mobile-tray-inner") : null;
+const qrAdvancedTools = document.getElementById("qr_advanced_tools");
+const mobileToolbar = document.getElementById("mobile_toolbar");
+const mobileToolScroll = document.getElementById("mobile_tool_scroll");
+const styleGrid = document.querySelector(".style-grid");
+const mobileToolBtns = Array.from(document.querySelectorAll("button.mobile-tool-btn[data-tool]"));
+const mobileToolPanels = Array.from(document.querySelectorAll("[data-mobile-tool]"));
 
-    if (hue < 60) {
-      r1 = c;
-      g1 = x;
-    } else if (hue < 120) {
-      r1 = x;
-      g1 = c;
-    } else if (hue < 180) {
-      g1 = c;
-      b1 = x;
-    } else if (hue < 240) {
-      g1 = x;
-      b1 = c;
-    } else if (hue < 300) {
-      r1 = x;
-      b1 = c;
-    } else {
-      r1 = c;
-      b1 = x;
+const mobileQuery = window.matchMedia("(max-width: 900px)");
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+const qrPreviewCache = createLruCache(24);
+const qrExportPngCache = createLruCache(24);
+const qrSvgCache = createLruCache(24);
+
+let activeUrl = "";
+let activeController = null;
+let requestSeq = 0;
+let hasEditedUrl = false;
+let announceTimer = null;
+let copyResetTimer = null;
+let fgHex = "#111827";
+let bgHex = "#ffffff";
+let bgMode = "filled";
+let activeColorTarget = "fg";
+const hsbByTarget = {
+  fg: { h: 221, s: 56, b: 15 },
+  bg: { h: 0, s: 0, b: 100 },
+};
+let isDraggingSv = false;
+let previewInFlight = false;
+let pendingPreview = null;
+let previewSession = 0;
+let lastObjectUrl = "";
+let resultObjectUrl = "";
+let resultFilename = "qr-code.png";
+let activeExportTrigger = null;
+let snackbarTrayRaf = 0;
+let snackbarGlideTimer = null;
+let isExporting = false;
+let activeLogoDataUrl = "";
+let logoRevision = 0;
+let lastLogoFile = null;
+let lastCropNorm = null;
+
+const asciiLoader = createAsciiLoader({
+  qrStage,
+  qrAsciiLoader,
+  qrAsciiMatrix,
+  reducedMotionQuery,
+});
+
+const announcePolite = (message, delayMs = 0) => {
+  clearTimeout(announceTimer);
+  liveAnnouncer.textContent = "";
+  if (!message) return;
+  announceTimer = setTimeout(() => {
+    liveAnnouncer.textContent = message;
+  }, delayMs);
+};
+
+const getSelectedStyle = () => styleRadios.find((radio) => radio.checked)?.value || "square";
+
+const resolveEffectiveUrl = (fallback = activeUrl) => {
+  const currentInput = urlInput.value.trim();
+  return currentInput && !validateClientUrl(currentInput) ? currentInput : fallback;
+};
+
+const getTargetHex = (target = activeColorTarget) => (target === "bg" ? bgHex : fgHex);
+
+const setTargetHex = (target, hexVal) => {
+  if (target === "bg") {
+    bgHex = hexVal;
+  } else {
+    fgHex = hexVal;
+  }
+};
+
+const getTargetElements = (target = activeColorTarget) =>
+  target === "bg"
+    ? { bar: bgColorBar, swatchStrip: bgSwatchStrip, swatchList: bgSwatchList }
+    : { bar: fgColorBar, swatchStrip: fgSwatchStrip, swatchList: fgSwatchList };
+
+const hidePopoverIfOpen = (popoverEl) => {
+  if (popoverEl && popoverEl.matches(":popover-open")) {
+    popoverEl.hidePopover();
+  }
+};
+
+const closeFloatingPopovers = ({ except = null } = {}) => {
+  [colorPopover, exportPopover, contrastFixPopover].forEach((popoverEl) => {
+    if (popoverEl && popoverEl !== except) {
+      hidePopoverIfOpen(popoverEl);
     }
+  });
+};
 
-    return {
-      r: Math.round((r1 + m) * 255),
-      g: Math.round((g1 + m) * 255),
-      b: Math.round((b1 + m) * 255),
-    };
-  };
-
-  const rgbToHsb = (r, g, b, fallbackHue = hsbState.h) => {
-    const r1 = clamp(r, 0, 255) / 255;
-    const g1 = clamp(g, 0, 255) / 255;
-    const b1 = clamp(b, 0, 255) / 255;
-    const max = Math.max(r1, g1, b1);
-    const min = Math.min(r1, g1, b1);
-    const delta = max - min;
-
-    let h = fallbackHue;
-    if (delta > 0) {
-      if (max === r1) {
-        h = 60 * (((g1 - b1) / delta) % 6);
-      } else if (max === g1) {
-        h = 60 * ((b1 - r1) / delta + 2);
-      } else {
-        h = 60 * ((r1 - g1) / delta + 4);
+const loadColorHistory = () => {
+  const empty = { fg: [], bg: [] };
+  try {
+    const parsed = JSON.parse(localStorage.getItem(COLOR_HISTORY_KEY) || "null");
+    ["fg", "bg"].forEach((key) => {
+      if (Array.isArray(parsed?.[key])) {
+        empty[key] = parsed[key]
+          .map((hex) => parseHexColor(hex))
+          .filter((hex, idx, arr) => hex && arr.indexOf(hex) === idx)
+          .slice(0, 6);
       }
-      if (h < 0) h += 360;
-    }
-
-    const s = max === 0 ? 0 : (delta / max) * 100;
-    const v = max * 100;
-    return {
-      h: Math.round(h) % 360,
-      s: Math.round(s),
-      b: Math.round(v),
-    };
-  };
-
-  const rgbToHex = (r, g, b) => {
-    const toHex = (n) => clamp(Math.round(n), 0, 255).toString(16).padStart(2, "0");
-    return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-  };
-
-  const parseHexColor = (raw) => {
-    if (typeof raw !== "string") return null;
-    let cleaned = raw.trim();
-    if (cleaned.startsWith("#")) {
-      cleaned = cleaned.slice(1);
-    }
-    if (/^[0-9A-Fa-f]{3}$/.test(cleaned)) {
-      cleaned = cleaned
-        .split("")
-        .map((ch) => ch + ch)
-        .join("");
-    } else if (!/^[0-9A-Fa-f]{6}$/.test(cleaned)) {
-      return null;
-    }
-    return `#${cleaned.toLowerCase()}`;
-  };
-
-  const hexToRgb = (hex) => {
-    const num = parseInt(hex.slice(1), 16);
-    return {
-      r: (num >> 16) & 255,
-      g: (num >> 8) & 255,
-      b: num & 255,
-    };
-  };
-
-  const relativeLuminance = (r, g, b) => {
-    const linear = [r, g, b].map((channel) => {
-      const srgb = channel / 255;
-      return srgb <= 0.03928 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
     });
-    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2];
-  };
+  } catch {
+  }
+  return empty;
+};
 
-  const contrastRatio = (lumA, lumB) => {
-    const lighter = Math.max(lumA, lumB);
-    const darker = Math.min(lumA, lumB);
-    return (lighter + 0.05) / (darker + 0.05);
-  };
+const colorHistoryByTarget = loadColorHistory();
 
-  const getTargetHex = (target = activeColorTarget) => (target === "bg" ? bgHex : fgHex);
+const saveColorHistory = () => {
+  try {
+    localStorage.setItem(COLOR_HISTORY_KEY, JSON.stringify(colorHistoryByTarget));
+  } catch {
+  }
+};
 
-  const setTargetHex = (target, hexVal) => {
-    if (target === "bg") {
-      bgHex = hexVal;
-    } else {
-      fgHex = hexVal;
+const getDisplaySwatches = (target) => {
+  const combined = [...colorHistoryByTarget[target], ...DEFAULT_SWATCHES[target]];
+  return combined.filter((hex, idx) => combined.indexOf(hex) === idx);
+};
+
+const syncSwatchSelection = (target) => {
+  const { swatchList } = getTargetElements(target);
+  if (!swatchList) return;
+  const isBgTransparent = target === "bg" && bgMode === "transparent";
+  if (target === "bg" && bgTransparentSwatchBtn) {
+    bgTransparentSwatchBtn.setAttribute("aria-pressed", isBgTransparent ? "true" : "false");
+  }
+  const currentHex = getTargetHex(target);
+  swatchList.querySelectorAll(".color-swatch-btn").forEach((btn) => {
+    btn.setAttribute("aria-pressed", !isBgTransparent && btn.dataset.color === currentHex ? "true" : "false");
+  });
+};
+
+const renderSwatchStrip = (target) => {
+  const { swatchList } = getTargetElements(target);
+  if (!swatchList) return;
+  const currentHex = getTargetHex(target);
+  const labelPrefix = target === "bg" ? "Background color" : "QR color";
+  const fragment = document.createDocumentFragment();
+  getDisplaySwatches(target).forEach((hex) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "color-swatch-btn";
+    btn.dataset.color = hex;
+    btn.style.setProperty("--swatch-color", hex);
+    btn.setAttribute("aria-label", `${labelPrefix} ${hex.toUpperCase()}`);
+    btn.setAttribute("aria-pressed", hex === currentHex ? "true" : "false");
+    fragment.appendChild(btn);
+  });
+  swatchList.replaceChildren(fragment);
+  syncSwatchSelection(target);
+};
+
+const setBgModeState = (nextMode) => {
+  bgMode = nextMode === "transparent" ? "transparent" : "filled";
+};
+
+const recordColorHistory = (target, rawHex) => {
+  const parsed = parseHexColor(rawHex);
+  if (!parsed) return;
+  if (DEFAULT_SWATCHES[target].includes(parsed)) {
+    syncSwatchSelection(target);
+    return;
+  }
+  const existing = colorHistoryByTarget[target];
+  if (existing[0] === parsed) {
+    syncSwatchSelection(target);
+    return;
+  }
+  colorHistoryByTarget[target] = [parsed, ...existing.filter((item) => item !== parsed)].slice(0, 6);
+  saveColorHistory();
+  renderSwatchStrip(target);
+  const { swatchStrip } = getTargetElements(target);
+  if (swatchStrip) {
+    swatchStrip.scrollLeft = 0;
+  }
+};
+
+const positionColorPopover = () => {
+  positionAnchoredPopover(colorPopover, getTargetElements(activeColorTarget).bar, {
+    align: "start",
+    matchAnchorWidth: true,
+    minWidth: 260,
+    fallbackHeight: 280,
+    mobileFullSheetQuery: mobileQuery,
+  });
+};
+
+const positionContrastFixPopover = () => {
+  positionAnchoredPopover(contrastFixPopover, contrastFixBtn, {
+    align: "end",
+    fallbackWidth: 196,
+    fallbackHeight: 136,
+  });
+};
+
+const positionExportPopover = (triggerEl = activeExportTrigger || mobileExportBtn) => {
+  positionAnchoredPopover(exportPopover, triggerEl, {
+    align: "end",
+    fallbackWidth: Math.min(232, window.innerWidth - 24),
+    fallbackHeight: 116,
+  });
+};
+
+const positionContrastSnackbar = (withGlide = false) => {
+  if (!contrastSnackbar || !contrastSnackbar.matches(":popover-open")) return;
+  if (withGlide) {
+    clearTimeout(snackbarGlideTimer);
+    contrastSnackbar.classList.add("is-sheet-glide");
+    snackbarGlideTimer = setTimeout(() => {
+      contrastSnackbar.classList.remove("is-sheet-glide");
+    }, 360);
+  }
+  if (colorPopover.matches(":popover-open") && mobileQuery.matches) {
+    const sheetHeight = colorPopover.offsetHeight || 320;
+    contrastSnackbar.style.bottom = `${sheetHeight + 10}px`;
+    contrastSnackbar.style.left = `${window.innerWidth / 2}px`;
+  } else if (previewPane) {
+    const rect = previewPane.getBoundingClientRect();
+    contrastSnackbar.style.bottom = `${Math.max(10, window.innerHeight - rect.bottom + 10)}px`;
+    contrastSnackbar.style.left = `${rect.left + rect.width / 2}px`;
+  }
+  if (contrastFixPopover && contrastFixPopover.matches(":popover-open")) {
+    positionContrastFixPopover();
+  }
+};
+
+const promoteSnackbarAboveSheet = () => {
+  if (!contrastSnackbar || !contrastSnackbar.matches(":popover-open")) return;
+  const computed = getComputedStyle(contrastSnackbar);
+  const prevBottom = contrastSnackbar.style.bottom || computed.bottom;
+  const prevLeft = contrastSnackbar.style.left || computed.left;
+  contrastSnackbar.style.transition = "none";
+  contrastSnackbar.hidePopover();
+  contrastSnackbar.showPopover();
+  contrastSnackbar.style.bottom = prevBottom;
+  contrastSnackbar.style.left = prevLeft;
+  contrastSnackbar.style.opacity = "1";
+  contrastSnackbar.style.transform = "translate(-50%, 0)";
+  void contrastSnackbar.offsetHeight;
+  contrastSnackbar.style.transition = "";
+  contrastSnackbar.style.opacity = "";
+  contrastSnackbar.style.transform = "";
+  positionContrastSnackbar(true);
+};
+
+const syncBackgroundAndContrastUI = () => {
+  const isTransparent = bgMode === "transparent";
+  const isFocused = appLayout.classList.contains("is-qr-focused");
+  syncSwatchSelection("bg");
+  if (isTransparent && activeColorTarget === "bg") {
+    hidePopoverIfOpen(colorPopover);
+  }
+
+  if (qrStage.classList.contains("has-result")) {
+    qrFrame.classList.toggle("is-transparent-bg", isTransparent);
+    qrFrame.style.backgroundColor = isTransparent ? "" : bgHex;
+  }
+
+  if (!contrastSnackbar || !contrastSnackbarText) return;
+
+  if (isTransparent || isFocused) {
+    hidePopoverIfOpen(contrastFixPopover);
+    hidePopoverIfOpen(contrastSnackbar);
+    contrastSnackbar.setAttribute("aria-hidden", "true");
+    return;
+  }
+
+  const cr = getHexContrast(fgHex, bgHex);
+  if (cr < 4.5) {
+    contrastSnackbarText.textContent = `Low contrast (${cr.toFixed(1)}:1)`;
+    contrastSnackbar.setAttribute("aria-hidden", "false");
+    if (!contrastSnackbar.matches(":popover-open")) {
+      contrastSnackbar.showPopover();
     }
-  };
+    positionContrastSnackbar(false);
+    requestAnimationFrame(() => positionContrastSnackbar(false));
+  } else {
+    hidePopoverIfOpen(contrastFixPopover);
+    hidePopoverIfOpen(contrastSnackbar);
+    contrastSnackbar.setAttribute("aria-hidden", "true");
+  }
+};
 
-  const getTargetElements = (target = activeColorTarget) => {
-    if (target === "bg") {
-      return {
-        bar: bgColorBar,
-        btn: bgColorDropdownBtn,
-        dot: bgSwatchDot,
-        input: bgHexInput,
-        error: bgHexError,
-        example: "#FFFFFF",
-      };
+const syncPopoverVisuals = (target = activeColorTarget) => {
+  const hsb = hsbByTarget[target];
+  const hex = getTargetHex(target);
+  if (colorSheetTitle) {
+    colorSheetTitle.textContent = target === "bg" ? "Background color" : "QR color";
+  }
+  wheelPreviewBar.style.backgroundColor = hex;
+  popoverHexInput.value = hex.toUpperCase();
+  const pureHue = hsbToRgb(hsb.h, 100, 100);
+  colorSvArea.style.setProperty("--sv-hue-color", rgbToHex(pureHue.r, pureHue.g, pureHue.b));
+  colorSvArea.style.setProperty("--sv-current-color", hex);
+  colorSvArea.style.setProperty("--sv-s", String(hsb.s));
+  colorSvArea.style.setProperty("--sv-b", String(hsb.b));
+  colorSvArea.setAttribute("aria-valuetext", `Saturation ${hsb.s}%, brightness ${hsb.b}%`);
+  colorHueSlider.value = String(hsb.h);
+};
+
+const syncColorUI = (target = activeColorTarget, source = "picker") => {
+  const hsb = hsbByTarget[target];
+  const { r, g, b } = hsbToRgb(hsb.h, hsb.s, hsb.b);
+  setTargetHex(target, rgbToHex(r, g, b));
+
+  if (source === "init") {
+    renderSwatchStrip(target);
+  } else {
+    syncSwatchSelection(target);
+  }
+
+  if (target === activeColorTarget) {
+    syncPopoverVisuals(target);
+  }
+  syncBackgroundAndContrastUI();
+};
+
+const buildPreviewCacheKey = (urlStr, style, colorHex) =>
+  `${String(urlStr || "").trim()}|${style}|${String(colorHex || "#111827").toLowerCase()}|${logoRevision}`;
+
+const buildExportCacheKey = (urlStr, style, colorHex, bgModeVal, bgColorHex) => {
+  const bgKey = bgModeVal === "transparent" ? "transparent" : String(bgColorHex || "#ffffff").toLowerCase();
+  return `${String(urlStr || "").trim()}|${style}|${String(colorHex || "#111827").toLowerCase()}|${bgKey}|${logoRevision}`;
+};
+
+const linkErrorDescribedBy = (shown) => {
+  const errorId = urlInput.dataset.error;
+  if (!errorId) return;
+  const ids = (urlInput.getAttribute("aria-describedby") || "")
+    .split(/\s+/)
+    .filter((id) => id && id !== errorId);
+  if (shown) ids.push(errorId);
+  if (ids.length) {
+    urlInput.setAttribute("aria-describedby", ids.join(" "));
+  } else {
+    urlInput.removeAttribute("aria-describedby");
+  }
+};
+
+const showValidationError = (message, announce = false) => {
+  urlError.textContent = message;
+  urlInput.setCustomValidity(message);
+  urlInput.classList.add("user-invalid-fallback");
+  urlInput.setAttribute("aria-invalid", "true");
+  linkErrorDescribedBy(true);
+  if (announce) {
+    announcePolite(message, 250);
+  }
+};
+
+const clearValidationError = () => {
+  urlError.textContent = "";
+  urlInput.setCustomValidity("");
+  urlInput.classList.remove("user-invalid-fallback");
+  urlInput.setAttribute("aria-invalid", "false");
+  linkErrorDescribedBy(false);
+  announcePolite("");
+};
+
+const syncSidebarFocusMetrics = () => {
+  if (sidebarPane) {
+    appLayout.style.setProperty("--sidebar-focus-w", `${sidebarPane.offsetWidth}px`);
+    appLayout.style.setProperty("--sidebar-focus-h", `${sidebarPane.offsetHeight}px`);
+  }
+  if (mobileTopbar) {
+    appLayout.style.setProperty("--topbar-focus-h", `${mobileTopbar.offsetHeight}px`);
+  }
+  if (mobileToolbar) {
+    appLayout.style.setProperty("--toolbar-reveal-h", `${mobileToolbar.offsetHeight}px`);
+  }
+};
+
+const syncLayoutInertState = () => {
+  const hasQr = appLayout.classList.contains("has-qr");
+  const isFocused = appLayout.classList.contains("is-qr-focused");
+  if (sidebarPane) {
+    sidebarPane.inert = isFocused;
+  }
+  if (qrAdvancedTools) {
+    qrAdvancedTools.inert = !hasQr && !mobileQuery.matches;
+  }
+  if (mobileTopbar) {
+    mobileTopbar.inert = !hasQr || isFocused;
+  }
+  if (mobileToolbar) {
+    mobileToolbar.inert = !hasQr || isFocused;
+  }
+};
+
+const exitMobileEditingState = () => {
+  closeFloatingPopovers();
+  appLayout.classList.remove("is-mobile-editing");
+  mobileToolBtns.forEach((btn) => btn.setAttribute("aria-pressed", "false"));
+};
+
+const scrollMobileToolIntoView = (btn) => {
+  if (!mobileToolScroll || !btn) return;
+  const btnLeft = btn.offsetLeft;
+  const btnRight = btnLeft + btn.offsetWidth;
+  const viewLeft = mobileToolScroll.scrollLeft;
+  const viewRight = viewLeft + mobileToolScroll.clientWidth;
+  if (btnLeft < viewLeft + 16) {
+    mobileToolScroll.scrollLeft = Math.max(0, btnLeft - 16);
+  } else if (btnRight > viewRight - 16) {
+    mobileToolScroll.scrollLeft = btnRight - mobileToolScroll.clientWidth + 16;
+  }
+};
+
+const animateMobileTray = (mutateFn) => {
+  if (!mobileTrayClip || !mobileTrayInner || !mobileQuery.matches || reducedMotionQuery.matches) {
+    mutateFn();
+    if (mobileTrayClip) {
+      mobileTrayClip.style.height = "";
+      mobileTrayClip.style.opacity = "";
     }
-    return {
-      bar: fgColorBar,
-      btn: colorDropdownBtn,
-      dot: colorSwatchDot,
-      input: hexInput,
-      error: hexError,
-      example: "#111827",
+    return;
+  }
+
+  const startHeight = mobileTrayClip.getBoundingClientRect().height;
+  const startOpacity = getComputedStyle(mobileTrayClip).opacity;
+  mobileTrayClip.style.transition = "none";
+  mobileTrayClip.style.height = `${startHeight}px`;
+  mobileTrayClip.style.opacity = startOpacity;
+
+  mutateFn();
+
+  const shouldBeOpen =
+    !appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-mobile-editing");
+  const targetHeight = shouldBeOpen ? mobileTrayInner.offsetHeight : 0;
+
+  void mobileTrayClip.offsetHeight;
+  mobileTrayClip.style.transition = "";
+  mobileTrayClip.style.height = `${targetHeight}px`;
+  mobileTrayClip.style.opacity = shouldBeOpen ? "1" : "0";
+
+  if (snackbarTrayRaf) {
+    cancelAnimationFrame(snackbarTrayRaf);
+    snackbarTrayRaf = 0;
+  }
+  if (contrastSnackbar && contrastSnackbar.matches(":popover-open") && !colorPopover.matches(":popover-open")) {
+    const startTime = performance.now();
+    const tickSnackbar = (now) => {
+      positionContrastSnackbar(false);
+      if (now - startTime < 400 && mobileTrayClip && !colorPopover.matches(":popover-open")) {
+        snackbarTrayRaf = requestAnimationFrame(tickSnackbar);
+      } else {
+        snackbarTrayRaf = 0;
+      }
     };
-  };
+    snackbarTrayRaf = requestAnimationFrame(tickSnackbar);
+  }
+};
 
-  const clearHexError = (target = activeColorTarget) => {
-    const { input, error } = getTargetElements(target);
-    error.textContent = "";
-    input.setCustomValidity("");
-    input.classList.remove("user-invalid-fallback");
-    input.setAttribute("aria-invalid", "false");
-  };
-
-  const showHexError = (target, message) => {
-    const { input, error } = getTargetElements(target);
-    error.textContent = message;
-    input.setCustomValidity(message);
-    input.classList.add("user-invalid-fallback");
-    input.setAttribute("aria-invalid", "true");
-  };
-
-  const syncBackgroundAndContrastUI = () => {
-    const isTransparent = bgMode === "transparent";
-    bgColorWrap.hidden = isTransparent;
-    if (isTransparent && colorPopover.matches(":popover-open") && activeColorTarget === "bg") {
-      colorPopover.hidePopover();
+const activateMobileTool = (toolName) => {
+  if (!toolName) return;
+  closeFloatingPopovers();
+  animateMobileTray(() => {
+    if (appLayout.classList.contains("has-qr")) {
+      appLayout.classList.add("is-mobile-editing");
     }
+    mobileToolPanels.forEach((panel) => {
+      panel.classList.toggle("is-mobile-active", panel.dataset.mobileTool === toolName);
+    });
+    mobileToolBtns.forEach((btn) => {
+      const isSelected = btn.dataset.tool === toolName;
+      btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
+      if (isSelected) {
+        scrollMobileToolIntoView(btn);
+      }
+    });
+  });
+};
 
-    if (qrStage.classList.contains("has-result")) {
-      qrFrame.classList.toggle("is-transparent-bg", isTransparent);
-      qrFrame.style.backgroundColor = isTransparent ? "" : bgHex;
+const toggleMobileTool = (toolName) => {
+  if (!toolName) return;
+  const isCurrentlyOpen =
+    appLayout.classList.contains("is-mobile-editing") &&
+    mobileToolPanels.some(
+      (panel) => panel.dataset.mobileTool === toolName && panel.classList.contains("is-mobile-active")
+    );
+  if (isCurrentlyOpen) {
+    animateMobileTray(exitMobileEditingState);
+    return;
+  }
+  activateMobileTool(toolName);
+};
+
+const renderResult = (blob, meta) => {
+  previewSession += 1;
+  pendingPreview = null;
+  if (lastObjectUrl) {
+    URL.revokeObjectURL(lastObjectUrl);
+    lastObjectUrl = "";
+  }
+  if (resultObjectUrl) {
+    URL.revokeObjectURL(resultObjectUrl);
+    resultObjectUrl = "";
+  }
+  const nextUrl = URL.createObjectURL(blob);
+  resultObjectUrl = nextUrl;
+  activeUrl = meta.url;
+  qrPreviewImg.src = nextUrl;
+  qrPreviewImg.alt = `QR code for ${meta.url} in ${meta.style} style`;
+  qrPreviewImg.hidden = false;
+  qrEmptyState.hidden = true;
+  const wasGenerated = appLayout.classList.contains("has-qr");
+  qrStage.classList.add("has-result");
+  if (!wasGenerated) {
+    syncSidebarFocusMetrics();
+    animateMobileTray(() => {
+      appLayout.classList.add("has-qr");
+      exitMobileEditingState();
+    });
+    syncLayoutInertState();
+  } else {
+    appLayout.classList.add("has-qr");
+    syncLayoutInertState();
+  }
+  qrFrame.tabIndex = 0;
+  qrFrame.setAttribute("role", "button");
+  qrFrame.setAttribute("aria-label", "Toggle centered QR preview");
+  qrFrame.setAttribute("aria-pressed", appLayout.classList.contains("is-qr-focused") ? "true" : "false");
+  syncBackgroundAndContrastUI();
+
+  encodedUrlText.textContent = meta.url;
+  resultFilename = meta.filename || `qr-${meta.style || "code"}.png`;
+  qrResultMeta.hidden = false;
+  announcePolite(`QR code ready in ${meta.style} style.`);
+};
+
+const requestQrGeneration = async (
+  rawUrl,
+  style,
+  colorHex = fgHex,
+  focusOnError = false,
+  showLoading = true,
+  lockGenerateBtn = true
+) => {
+  if (activeController) {
+    activeController.abort();
+  }
+  const controller = new AbortController();
+  activeController = controller;
+  const currentSeq = ++requestSeq;
+  const cacheKey = buildPreviewCacheKey(rawUrl, style, colorHex);
+  const cached = qrPreviewCache.get(cacheKey);
+
+  if (cached) {
+    generateBtn.disabled = false;
+    asciiLoader.stop();
+    clearValidationError();
+    renderResult(cached.blob, cached.meta);
+    return;
+  }
+
+  if (showLoading) {
+    if (lockGenerateBtn) {
+      generateBtn.disabled = true;
     }
+    asciiLoader.start(style, fgHex);
+  }
 
-    if (isTransparent) {
-      colorContrastNote.hidden = true;
+  try {
+    const response = await fetch("/api/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: rawUrl,
+        style,
+        color: colorHex,
+        bg_mode: "transparent",
+        bg_color: null,
+        logo: activeLogoDataUrl || null,
+      }),
+      signal: controller.signal,
+    });
+
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({ ok: false, error: "Unexpected server response." }));
+      if (currentSeq !== requestSeq) return;
+      showValidationError(errData.error || "Failed to generate QR code.", !focusOnError);
+      if (focusOnError) {
+        activateMobileTool("link");
+        urlInput.focus();
+      }
       return;
     }
 
-    const fgRgb = hexToRgb(fgHex);
-    const bgRgb = hexToRgb(bgHex);
-    const cr = contrastRatio(
-      relativeLuminance(fgRgb.r, fgRgb.g, fgRgb.b),
-      relativeLuminance(bgRgb.r, bgRgb.g, bgRgb.b)
-    );
-    if (cr < 4.5) {
-      colorContrastNote.textContent = `Low contrast (${cr.toFixed(1)}:1) — scanners may struggle`;
-      colorContrastNote.hidden = false;
-    } else {
-      colorContrastNote.hidden = true;
-    }
-  };
+    const blob = await response.blob();
+    if (currentSeq !== requestSeq) return;
 
-  const syncPopoverVisuals = (target = activeColorTarget) => {
-    const hsb = hsbByTarget[target];
-    const hex = getTargetHex(target);
-    wheelPreviewBar.style.backgroundColor = hex;
-    popoverHexInput.value = hex.toUpperCase();
-    const pureHue = hsbToRgb(hsb.h, 100, 100);
-    colorSvArea.style.setProperty("--sv-hue-color", rgbToHex(pureHue.r, pureHue.g, pureHue.b));
-    colorSvArea.style.setProperty("--sv-current-color", hex);
-    colorSvArea.style.setProperty("--sv-s", String(hsb.s));
-    colorSvArea.style.setProperty("--sv-b", String(hsb.b));
-    colorSvArea.setAttribute(
-      "aria-valuetext",
-      `Saturation ${hsb.s}%, brightness ${hsb.b}%`
-    );
-    colorHueSlider.value = String(hsb.h);
-  };
-
-  const syncColorUI = (target = activeColorTarget, source = "picker") => {
-    const hsb = hsbByTarget[target];
-    const { r, g, b } = hsbToRgb(hsb.h, hsb.s, hsb.b);
-    const nextHex = rgbToHex(r, g, b);
-    setTargetHex(target, nextHex);
-
-    const els = getTargetElements(target);
-    els.dot.style.backgroundColor = nextHex;
-    if (source !== "hex_main") {
-      els.input.value = nextHex.toUpperCase();
-    }
-    clearHexError(target);
-
-    if (target === activeColorTarget) {
-      syncPopoverVisuals(target);
-      if (source === "hex_popover") {
-        popoverHexInput.value = els.input.value;
+    const rawHeaderUrl = response.headers.get("X-QR-Url");
+    let resolvedUrl = rawUrl;
+    if (rawHeaderUrl) {
+      try {
+        resolvedUrl = decodeURIComponent(rawHeaderUrl);
+      } catch {
+        resolvedUrl = rawHeaderUrl;
       }
     }
+    const resolvedStyle = response.headers.get("X-QR-Style") || style;
+    const resolvedFilename = response.headers.get("X-QR-Filename") || `qr-${resolvedStyle}.png`;
 
-    syncBackgroundAndContrastUI();
-  };
+    clearValidationError();
+    const resultMeta = { url: resolvedUrl, style: resolvedStyle, filename: resolvedFilename };
+    qrPreviewCache.set(cacheKey, { blob, meta: resultMeta });
+    const resolvedKey = buildPreviewCacheKey(resolvedUrl, resolvedStyle, colorHex);
+    if (resolvedKey !== cacheKey) {
+      qrPreviewCache.set(resolvedKey, { blob, meta: resultMeta });
+    }
+    renderResult(blob, resultMeta);
+    if (!qrPreviewImg.hidden && typeof qrPreviewImg.decode === "function") {
+      await qrPreviewImg.decode().catch(() => {});
+    }
+  } catch (err) {
+    if ((err && err.name === "AbortError") || currentSeq !== requestSeq) return;
+    showValidationError("Unable to connect to generator service. Try again.", true);
+  } finally {
+    if (currentSeq === requestSeq) {
+      generateBtn.disabled = false;
+      asciiLoader.stop();
+    }
+  }
+};
 
-  const flushLivePreview = async () => {
-    if (previewInFlight || !pendingPreview) return;
-    const job = pendingPreview;
+const flushLivePreview = async () => {
+  if (previewInFlight || !pendingPreview) return;
+  const job = pendingPreview;
+  pendingPreview = null;
+  previewInFlight = true;
+  const jobSession = previewSession;
+  try {
+    const response = await fetch("/api/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(job),
+    });
+    if (!response.ok || jobSession !== previewSession) return;
+    const blob = await response.blob();
+    if (jobSession !== previewSession) return;
+    const nextUrl = URL.createObjectURL(blob);
+    const prevUrl = lastObjectUrl;
+    lastObjectUrl = nextUrl;
+    qrPreviewImg.src = nextUrl;
+    if (prevUrl) {
+      URL.revokeObjectURL(prevUrl);
+    }
+  } catch {
+  } finally {
+    previewInFlight = false;
+    if (pendingPreview) {
+      flushLivePreview();
+    }
+  }
+};
+
+const scheduleQrRefreshForColor = (immediate = false, target = activeColorTarget) => {
+  if (!activeUrl || target === "bg") return;
+  const targetUrl = resolveEffectiveUrl();
+  if (immediate) {
     pendingPreview = null;
-    previewInFlight = true;
-    const jobSession = previewSession;
-    try {
-      const response = await fetch("/api/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(job),
-      });
-      if (!response.ok || jobSession !== previewSession) {
-        return;
-      }
-      const blob = await response.blob();
-      if (jobSession !== previewSession) {
-        return;
-      }
-      const nextUrl = URL.createObjectURL(blob);
-      const prevUrl = lastObjectUrl;
-      lastObjectUrl = nextUrl;
-      qrPreviewImg.src = nextUrl;
-      if (prevUrl) {
-        URL.revokeObjectURL(prevUrl);
-      }
-    } catch {
-    } finally {
-      previewInFlight = false;
-      if (pendingPreview) {
-        flushLivePreview();
-      }
-    }
+    previewSession += 1;
+    requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, false, false);
+    return;
+  }
+  pendingPreview = {
+    url: targetUrl,
+    style: getSelectedStyle(),
+    color: fgHex,
+    bg_mode: "transparent",
+    bg_color: null,
+    logo: activeLogoDataUrl || null,
   };
+  flushLivePreview();
+};
 
-  const scheduleQrRefreshForColor = (immediate = false) => {
-    if (!activeUrl) return;
-    const currentInput = urlInput.value.trim();
-    const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : activeUrl;
-    clearTimeout(colorDebounceTimer);
-    if (immediate) {
-      pendingPreview = null;
-      previewSession += 1;
-      requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, false, false);
+const applyHexString = (rawHex, target, source, commitImmediate = false) => {
+  const parsed = parseHexColor(rawHex);
+  if (!parsed) return false;
+  const { r, g, b } = hexToRgb(parsed);
+  hsbByTarget[target] = rgbToHsb(r, g, b, hsbByTarget[target].h);
+  syncColorUI(target, source);
+  scheduleQrRefreshForColor(commitImmediate, target);
+  return true;
+};
+
+const applyContrastFix = (mode) => {
+  hidePopoverIfOpen(contrastFixPopover);
+  if (bgMode === "transparent") return;
+  if (mode === "fg") {
+    const fixedFg = findAccessibleSingleColor(fgHex, bgHex);
+    applyHexString(fixedFg, "fg", "picker", true);
+    recordColorHistory("fg", fixedFg);
+  } else if (mode === "bg") {
+    const fixedBg = findAccessibleSingleColor(bgHex, fgHex);
+    applyHexString(fixedBg, "bg", "picker", true);
+    recordColorHistory("bg", fixedBg);
+  } else if (mode === "both") {
+    const nextPair = findAccessibleBothColors(fgHex, bgHex);
+    applyHexString(nextPair.bg, "bg", "picker", false);
+    applyHexString(nextPair.fg, "fg", "picker", true);
+    recordColorHistory("bg", nextPair.bg);
+    recordColorHistory("fg", nextPair.fg);
+  }
+  announcePolite("Contrast adjusted.");
+};
+
+const bindSwatchStripEvents = (target) => {
+  const { swatchList } = getTargetElements(target);
+  if (!swatchList) return;
+  swatchList.addEventListener("click", (event) => {
+    const btn = event.target.closest(".color-swatch-btn");
+    if (!btn || !btn.dataset.color) return;
+    if (target === "bg" && bgMode === "transparent") {
+      setBgModeState("filled");
+    }
+    applyHexString(btn.dataset.color, target, "swatch", true);
+  });
+};
+
+bindSwatchStripEvents("fg");
+bindSwatchStripEvents("bg");
+
+if (bgTransparentSwatchBtn) {
+  bgTransparentSwatchBtn.addEventListener("click", () => {
+    if (bgMode === "transparent") return;
+    setBgModeState("transparent");
+    syncBackgroundAndContrastUI();
+  });
+}
+
+const updateFromSvPointer = (clientX, clientY) => {
+  const rect = colorSvArea.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const hsb = hsbByTarget[activeColorTarget];
+  hsb.s = Math.round(clamp((clientX - rect.left) / rect.width, 0, 1) * 100);
+  hsb.b = Math.round((1 - clamp((clientY - rect.top) / rect.height, 0, 1)) * 100);
+  syncColorUI(activeColorTarget, "picker");
+  scheduleQrRefreshForColor(false);
+};
+
+colorSvArea.addEventListener("pointerdown", (event) => {
+  colorSvArea.setPointerCapture(event.pointerId);
+  isDraggingSv = true;
+  colorSvArea.classList.add("is-dragging");
+  document.body.classList.add("is-picking-color");
+  updateFromSvPointer(event.clientX, event.clientY);
+});
+
+colorSvArea.addEventListener("pointermove", (event) => {
+  if (isDraggingSv) {
+    updateFromSvPointer(event.clientX, event.clientY);
+  }
+});
+
+const endSvDrag = () => {
+  if (!isDraggingSv) return;
+  isDraggingSv = false;
+  colorSvArea.classList.remove("is-dragging");
+  document.body.classList.remove("is-picking-color");
+  recordColorHistory(activeColorTarget, getTargetHex(activeColorTarget));
+  scheduleQrRefreshForColor(true);
+};
+
+colorSvArea.addEventListener("pointerup", endSvDrag);
+colorSvArea.addEventListener("pointercancel", endSvDrag);
+
+colorSvArea.addEventListener("keydown", (event) => {
+  const step = event.shiftKey ? 5 : 1;
+  const hsb = hsbByTarget[activeColorTarget];
+  const deltas = {
+    ArrowLeft: [-step, 0],
+    ArrowRight: [step, 0],
+    ArrowUp: [0, step],
+    ArrowDown: [0, -step],
+  };
+  const delta = deltas[event.key];
+  if (!delta) return;
+  event.preventDefault();
+  hsb.s = clamp(hsb.s + delta[0], 0, 100);
+  hsb.b = clamp(hsb.b + delta[1], 0, 100);
+  syncColorUI(activeColorTarget, "picker");
+  scheduleQrRefreshForColor(true);
+});
+
+colorHueSlider.addEventListener("input", () => {
+  hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
+  syncColorUI(activeColorTarget, "picker");
+  scheduleQrRefreshForColor(false);
+});
+
+colorHueSlider.addEventListener("change", () => {
+  hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
+  syncColorUI(activeColorTarget, "picker");
+  recordColorHistory(activeColorTarget, getTargetHex(activeColorTarget));
+  scheduleQrRefreshForColor(true);
+});
+
+if (popoverHexInput) {
+  popoverHexInput.addEventListener("input", () => {
+    const raw = popoverHexInput.value.trim();
+    if (/^#?[0-9A-Fa-f]{6}$/.test(raw)) {
+      applyHexString(raw, activeColorTarget, "hex_popover", false);
+    }
+  });
+
+  popoverHexInput.addEventListener("paste", () => {
+    setTimeout(() => {
+      if (applyHexString(popoverHexInput.value, activeColorTarget, "hex_popover", true)) {
+        popoverHexInput.value = getTargetHex(activeColorTarget).toUpperCase();
+      }
+    }, 0);
+  });
+
+  const commitPopoverHex = () => {
+    if (!applyHexString(popoverHexInput.value, activeColorTarget, "hex_popover", true)) {
+      popoverHexInput.value = getTargetHex(activeColorTarget).toUpperCase();
       return;
     }
-    pendingPreview = {
-      url: targetUrl,
-      style: getSelectedStyle(),
-      color: fgHex,
-      bg_mode: bgMode,
-      bg_color: bgHex,
-      logo: activeLogoDataUrl || null,
-    };
-    flushLivePreview();
+    const appliedHex = getTargetHex(activeColorTarget);
+    popoverHexInput.value = appliedHex.toUpperCase();
+    recordColorHistory(activeColorTarget, appliedHex);
   };
 
-  const applyHexString = (rawHex, target, source, commitImmediate = false) => {
-    const parsed = parseHexColor(rawHex);
-    if (!parsed) return false;
-    const { r, g, b } = hexToRgb(parsed);
-    hsbByTarget[target] = rgbToHsb(r, g, b, hsbByTarget[target].h);
-    syncColorUI(target, source);
-    scheduleQrRefreshForColor(commitImmediate);
-    return true;
-  };
-
-  const updateFromSvPointer = (clientX, clientY) => {
-    const rect = colorSvArea.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const xRatio = clamp((clientX - rect.left) / rect.width, 0, 1);
-    const yRatio = clamp((clientY - rect.top) / rect.height, 0, 1);
-    const hsb = hsbByTarget[activeColorTarget];
-    hsb.s = Math.round(xRatio * 100);
-    hsb.b = Math.round((1 - yRatio) * 100);
-    syncColorUI(activeColorTarget, "picker");
-    scheduleQrRefreshForColor(false);
-  };
-
-  colorSvArea.addEventListener("pointerdown", (event) => {
-    colorSvArea.setPointerCapture(event.pointerId);
-    isDraggingSv = true;
-    colorSvArea.classList.add("is-dragging");
-    document.body.classList.add("is-picking-color");
-    updateFromSvPointer(event.clientX, event.clientY);
-  });
-
-  colorSvArea.addEventListener("pointermove", (event) => {
-    if (!isDraggingSv) return;
-    updateFromSvPointer(event.clientX, event.clientY);
-  });
-
-  const endSvDrag = () => {
-    if (!isDraggingSv) return;
-    isDraggingSv = false;
-    colorSvArea.classList.remove("is-dragging");
-    document.body.classList.remove("is-picking-color");
-    scheduleQrRefreshForColor(true);
-  };
-
-  colorSvArea.addEventListener("pointerup", endSvDrag);
-  colorSvArea.addEventListener("pointercancel", endSvDrag);
-
-  colorSvArea.addEventListener("keydown", (event) => {
-    const step = event.shiftKey ? 5 : 1;
-    const hsb = hsbByTarget[activeColorTarget];
-    let handled = true;
-    if (event.key === "ArrowLeft") {
-      hsb.s = clamp(hsb.s - step, 0, 100);
-    } else if (event.key === "ArrowRight") {
-      hsb.s = clamp(hsb.s + step, 0, 100);
-    } else if (event.key === "ArrowUp") {
-      hsb.b = clamp(hsb.b + step, 0, 100);
-    } else if (event.key === "ArrowDown") {
-      hsb.b = clamp(hsb.b - step, 0, 100);
-    } else {
-      handled = false;
+  popoverHexInput.addEventListener("blur", commitPopoverHex);
+  popoverHexInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitPopoverHex();
     }
-    if (!handled) return;
-    event.preventDefault();
-    syncColorUI(activeColorTarget, "picker");
-    scheduleQrRefreshForColor(true);
   });
+}
 
-  colorHueSlider.addEventListener("input", () => {
-    hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
-    syncColorUI(activeColorTarget, "picker");
-    scheduleQrRefreshForColor(false);
-  });
-
-  colorHueSlider.addEventListener("change", () => {
-    hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
-    syncColorUI(activeColorTarget, "picker");
-    scheduleQrRefreshForColor(true);
-  });
-
-  const bindHexField = (inputEl, fixedTarget, sourceName) => {
-    const resolveTarget = () => fixedTarget || activeColorTarget;
-
-    inputEl.addEventListener("input", () => {
-      const target = resolveTarget();
-      const raw = inputEl.value.trim();
-      const normalizedNoHash = raw.startsWith("#") ? raw.slice(1) : raw;
-      if (/^[0-9A-Fa-f]{6}$/.test(normalizedNoHash)) {
-        applyHexString(raw, target, sourceName, false);
-      } else {
-        clearHexError(target);
-      }
-    });
-
-    inputEl.addEventListener("paste", () => {
-      setTimeout(() => {
-        const target = resolveTarget();
-        const applied = applyHexString(inputEl.value, target, sourceName, true);
-        if (applied) {
-          inputEl.value = getTargetHex(target).toUpperCase();
-        }
-      }, 0);
-    });
-
-    const commitHex = () => {
-      const target = resolveTarget();
-      const els = getTargetElements(target);
-      if (!applyHexString(inputEl.value, target, sourceName, true)) {
-        if (sourceName === "hex_main") {
-          showHexError(target, `Enter a valid hex code, for example ${els.example}`);
-        } else {
-          inputEl.value = getTargetHex(target).toUpperCase();
-        }
-      } else {
-        inputEl.value = getTargetHex(target).toUpperCase();
-      }
-    };
-
-    inputEl.addEventListener("blur", commitHex);
-    inputEl.addEventListener("keydown", (event) => {
-      if (event.key === "Enter") {
-        event.preventDefault();
-        commitHex();
-      }
-    });
-  };
-
-  bindHexField(hexInput, "fg", "hex_main");
-  bindHexField(bgHexInput, "bg", "hex_main");
-  bindHexField(popoverHexInput, null, "hex_popover");
-
-  const positionColorPopover = () => {
-    const activeBar = getTargetElements(activeColorTarget).bar;
-    const barRect = activeBar.getBoundingClientRect();
-    const targetWidth = Math.min(barRect.width, window.innerWidth - 24);
-    colorPopover.style.width = `${targetWidth}px`;
-    const popHeight = colorPopover.offsetHeight || colorPopover.getBoundingClientRect().height;
-    const gap = 8;
-    const vh = window.innerHeight;
-    let placement = "bottom";
-    let top = barRect.bottom + gap;
-    if (top + popHeight > vh - 12 && barRect.top - popHeight - gap >= 12) {
-      top = barRect.top - popHeight - gap;
-      placement = "top";
-    }
-    const left = clamp(barRect.left, 12, Math.max(12, window.innerWidth - targetWidth - 12));
-    colorPopover.dataset.placement = placement;
-    colorPopover.style.top = `${top}px`;
-    colorPopover.style.left = `${left}px`;
-  };
-
-  const bindPopoverTrigger = (btnEl, target) => {
-    btnEl.addEventListener("pointerdown", () => {
-      pendingTriggerClose = colorPopover.matches(":popover-open") && activeColorTarget === target ? target : "";
-    });
-
-    btnEl.addEventListener("click", () => {
-      if (pendingTriggerClose === target) {
-        pendingTriggerClose = "";
-        return;
-      }
-      pendingTriggerClose = "";
-      if (colorPopover.matches(":popover-open") && activeColorTarget === target) {
-        colorPopover.hidePopover();
-        return;
+[
+  [fgWheelPickerBtn, "fg"],
+  [bgWheelPickerBtn, "bg"],
+].forEach(([btnEl, target]) => {
+  bindPopoverToggle({
+    triggerEl: btnEl,
+    popoverEl: colorPopover,
+    key: target,
+    getOpenKey: () => activeColorTarget,
+    onOpen() {
+      closeFloatingPopovers({ except: colorPopover });
+      if (target === "bg" && bgMode === "transparent") {
+        setBgModeState("filled");
+        syncBackgroundAndContrastUI();
       }
       activeColorTarget = target;
       syncPopoverVisuals(target);
       colorPopover.showPopover();
       positionColorPopover();
+      promoteSnackbarAboveSheet();
       requestAnimationFrame(positionColorPopover);
+    },
+  });
+});
+
+if (colorSheetDoneBtn) {
+  colorSheetDoneBtn.addEventListener("click", () => colorPopover.hidePopover());
+}
+
+colorPopover.addEventListener("toggle", (event) => {
+  const isOpen = event.newState === "open";
+  fgWheelPickerBtn?.setAttribute("aria-expanded", isOpen && activeColorTarget === "fg" ? "true" : "false");
+  bgWheelPickerBtn?.setAttribute("aria-expanded", isOpen && activeColorTarget === "bg" ? "true" : "false");
+  if (isOpen) {
+    positionColorPopover();
+    requestAnimationFrame(() => {
+      positionColorPopover();
+      positionContrastSnackbar(true);
     });
-  };
+  } else {
+    hidePopoverIfOpen(contrastFixPopover);
+    recordColorHistory(activeColorTarget, getTargetHex(activeColorTarget));
+    positionContrastSnackbar(true);
+    requestAnimationFrame(() => positionContrastSnackbar(true));
+  }
+});
 
-  bindPopoverTrigger(colorDropdownBtn, "fg");
-  bindPopoverTrigger(bgColorDropdownBtn, "bg");
+if (contrastFixBtn && contrastFixPopover) {
+  bindPopoverToggle({
+    triggerEl: contrastFixBtn,
+    popoverEl: contrastFixPopover,
+    key: "fix",
+    getOpenKey: () => "fix",
+    onOpen() {
+      hidePopoverIfOpen(exportPopover);
+      contrastFixPopover.showPopover();
+      positionContrastFixPopover();
+      requestAnimationFrame(positionContrastFixPopover);
+    },
+  });
 
-  colorPopover.addEventListener("toggle", (event) => {
+  contrastFixPopover.addEventListener("toggle", (event) => {
     const isOpen = event.newState === "open";
-    colorDropdownBtn.setAttribute("aria-expanded", isOpen && activeColorTarget === "fg" ? "true" : "false");
-    bgColorDropdownBtn.setAttribute("aria-expanded", isOpen && activeColorTarget === "bg" ? "true" : "false");
+    contrastFixBtn.setAttribute("aria-expanded", isOpen ? "true" : "false");
     if (isOpen) {
-      positionColorPopover();
-      requestAnimationFrame(positionColorPopover);
+      positionContrastFixPopover();
+      requestAnimationFrame(positionContrastFixPopover);
     }
   });
+}
 
-  window.addEventListener("resize", () => {
-    if (!window.matchMedia("(max-width: 900px)").matches && mobileTrayClip) {
-      mobileTrayClip.style.height = "";
-      mobileTrayClip.style.opacity = "";
-    }
-    if (appLayout.classList.contains("is-qr-focused")) {
-      syncSidebarFocusMetrics();
-    }
-    if (colorPopover.matches(":popover-open")) {
-      positionColorPopover();
-    }
-    if (exportPopover && exportPopover.matches(":popover-open")) {
-      if (activeExportTrigger && activeExportTrigger.offsetParent === null) {
-        closeExportPopover();
-      } else {
-        positionExportPopover();
-      }
-    }
-    if (logoEditorDialog.open && cropState.image) {
-      recalcCropGeometry(true);
-    }
-  });
+fixFgColorBtn?.addEventListener("click", () => applyContrastFix("fg"));
+fixBgColorBtn?.addEventListener("click", () => applyContrastFix("bg"));
+fixBothColorBtn?.addEventListener("click", () => applyContrastFix("both"));
 
-  const linkErrorDescribedBy = (shown) => {
-    const errorId = urlInput.dataset.error;
-    if (!errorId) return;
-    const ids = (urlInput.getAttribute("aria-describedby") || "")
-      .split(/\s+/)
-      .filter((id) => id && id !== errorId);
-    if (shown) ids.push(errorId);
-    if (ids.length) {
-      urlInput.setAttribute("aria-describedby", ids.join(" "));
-    } else {
-      urlInput.removeAttribute("aria-describedby");
-    }
-  };
+bindOutsideLightDismiss([
+  {
+    popoverEl: contrastFixPopover,
+    allowElements: () => [contrastFixBtn],
+    onDismiss: () => hidePopoverIfOpen(contrastFixPopover),
+  },
+  {
+    popoverEl: colorPopover,
+    allowElements: () => [fgWheelPickerBtn, bgWheelPickerBtn, contrastSnackbar, contrastFixPopover],
+    onDismiss: () => hidePopoverIfOpen(colorPopover),
+  },
+]);
 
-  const validateClientUrl = (raw) => {
-    const trimmed = raw.trim();
-    if (!trimmed) {
-      return "";
-    }
-    if (trimmed.length > 2048) {
-      return "Link exceeds maximum length of 2048 characters.";
-    }
-    if (/[\s\u0000-\u001f\u007f]/.test(trimmed)) {
-      return "Link cannot contain spaces or control characters.";
-    }
+bindPopoverToggle({
+  triggerEl: mobileExportBtn,
+  popoverEl: exportPopover,
+  key: mobileExportBtn,
+  getOpenKey: () => activeExportTrigger,
+  canOpen: () => appLayout.classList.contains("has-qr") && Boolean(resultObjectUrl),
+  onOpen() {
+    hidePopoverIfOpen(colorPopover);
+    activeExportTrigger = mobileExportBtn;
+    exportPopover.showPopover();
+    positionExportPopover(mobileExportBtn);
+    requestAnimationFrame(() => positionExportPopover(mobileExportBtn));
+  },
+});
 
-    const schemeMatch = trimmed.match(/^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/);
-    let candidate = trimmed;
-    if (schemeMatch) {
-      const scheme = schemeMatch[1].toLowerCase();
-      const rest = schemeMatch[2];
-      if (scheme !== "http" && scheme !== "https") {
-        return "Only http and https links are supported.";
-      }
-      if (!rest.startsWith("//")) {
-        return "Enter a valid link, for example https://example.com.";
-      }
-      candidate = `${scheme}:${rest}`;
-    } else {
-      candidate = `https://${trimmed}`;
-    }
-
-    let parsed;
-    try {
-      parsed = new URL(candidate);
-    } catch {
-      return "Enter a valid link, for example https://example.com.";
-    }
-
-    const host = parsed.hostname;
-    if (!host) {
-      return "Enter a valid link, for example https://example.com.";
-    }
-    const isLocalhost = host.toLowerCase() === "localhost";
-    const isIpv4 = /^(\d{1,3}\.){3}\d{1,3}$/.test(host);
-    const hasDotTld = host.includes(".") && !host.startsWith(".") && !host.endsWith(".");
-    if (!isLocalhost && !isIpv4 && !hasDotTld) {
-      return "Enter a valid domain, for example https://example.com.";
-    }
-    return "";
-  };
-
-  const showValidationError = (message, announce = false) => {
-    urlError.textContent = message;
-    urlInput.setCustomValidity(message);
-    urlInput.classList.add("user-invalid-fallback");
-    urlInput.setAttribute("aria-invalid", "true");
-    linkErrorDescribedBy(true);
-    if (announce) {
-      announcePolite(message, 250);
-    }
-  };
-
-  const clearValidationError = () => {
-    urlError.textContent = "";
-    urlInput.setCustomValidity("");
-    urlInput.classList.remove("user-invalid-fallback");
-    urlInput.setAttribute("aria-invalid", "false");
-    linkErrorDescribedBy(false);
-    announcePolite("");
-  };
-
-  const getSelectedStyle = () => {
-    const checked = styleRadios.find((radio) => radio.checked);
-    return checked ? checked.value : "square";
-  };
-
-  const renderResult = (blob, meta) => {
-    previewSession += 1;
-    pendingPreview = null;
-    if (lastObjectUrl) {
-      URL.revokeObjectURL(lastObjectUrl);
-      lastObjectUrl = "";
-    }
-    if (resultObjectUrl) {
-      URL.revokeObjectURL(resultObjectUrl);
-      resultObjectUrl = "";
-    }
-    const nextUrl = URL.createObjectURL(blob);
-    resultObjectUrl = nextUrl;
-    activeUrl = meta.url;
-    qrPreviewImg.src = nextUrl;
-    qrPreviewImg.alt = `QR code for ${meta.url} in ${meta.style} style`;
-    qrPreviewImg.hidden = false;
-    qrEmptyState.hidden = true;
-    const wasGenerated = appLayout.classList.contains("has-qr");
-    qrStage.classList.add("has-result");
-    if (!wasGenerated) {
-      animateMobileTray(() => {
-        appLayout.classList.add("has-qr");
-        exitMobileEditingState();
-      });
-    } else {
-      appLayout.classList.add("has-qr");
-    }
-    qrFrame.tabIndex = 0;
-    qrFrame.setAttribute("role", "button");
-    qrFrame.setAttribute("aria-label", "Toggle centered QR preview");
-    qrFrame.setAttribute("aria-pressed", appLayout.classList.contains("is-qr-focused") ? "true" : "false");
-    syncBackgroundAndContrastUI();
-
-    const dlName = meta.filename || `qr-${meta.style || "code"}.png`;
-    encodedUrlText.textContent = meta.url;
-    resultFilename = dlName;
-    qrResultMeta.hidden = false;
-
-    announcePolite(`QR code ready in ${meta.style} style.`);
-  };
-
-  const triggerBlobDownload = (objectUrl, filename) => {
-    const anchor = document.createElement("a");
-    anchor.href = objectUrl;
-    anchor.download = filename;
-    anchor.rel = "noopener";
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-  };
-
-  const closeExportPopover = () => {
-    if (exportPopover && exportPopover.matches(":popover-open")) {
-      exportPopover.hidePopover();
-    }
-  };
-
-  const positionExportPopover = (triggerEl = activeExportTrigger) => {
-    if (!exportPopover || !triggerEl) return;
-    const rect = triggerEl.getBoundingClientRect();
-    const popWidth = exportPopover.offsetWidth || Math.min(232, window.innerWidth - 24);
-    const popHeight = exportPopover.offsetHeight || 116;
-    const gap = 8;
-    const vh = window.innerHeight;
-    let placement = "bottom";
-    let top = rect.bottom + gap;
-    if (top + popHeight > vh - 12 && rect.top - popHeight - gap >= 12) {
-      top = rect.top - popHeight - gap;
-      placement = "top";
-    }
-    const left = clamp(rect.right - popWidth, 12, Math.max(12, window.innerWidth - popWidth - 12));
-    exportPopover.dataset.placement = placement;
-    exportPopover.style.top = `${top}px`;
-    exportPopover.style.left = `${left}px`;
-  };
-
-  const bindExportTrigger = (btnEl) => {
-    if (!btnEl || !exportPopover) return;
-
-    btnEl.addEventListener("pointerdown", () => {
-      pendingExportTriggerClose =
-        exportPopover.matches(":popover-open") && activeExportTrigger === btnEl ? btnEl : null;
-    });
-
-    btnEl.addEventListener("click", () => {
-      if (!appLayout.classList.contains("has-qr") || !resultObjectUrl) return;
-      if (pendingExportTriggerClose === btnEl) {
-        pendingExportTriggerClose = null;
-        return;
-      }
-      pendingExportTriggerClose = null;
-      if (exportPopover.matches(":popover-open") && activeExportTrigger === btnEl) {
-        exportPopover.hidePopover();
-        return;
-      }
-      if (colorPopover.matches(":popover-open")) {
-        colorPopover.hidePopover();
-      }
-      activeExportTrigger = btnEl;
-      exportPopover.showPopover();
-      positionExportPopover(btnEl);
-      requestAnimationFrame(() => positionExportPopover(btnEl));
-    });
-  };
-
-  bindExportTrigger(exportBtn);
-  bindExportTrigger(mobileExportBtn);
-
-  if (exportPopover) {
-    exportPopover.addEventListener("toggle", (event) => {
-      const isOpen = event.newState === "open";
-      [exportBtn, mobileExportBtn].forEach((btn) => {
-        if (btn) {
-          btn.setAttribute("aria-expanded", isOpen && activeExportTrigger === btn ? "true" : "false");
-        }
-      });
-      if (!isOpen) {
-        activeExportTrigger = null;
-      }
-    });
+exportPopover?.addEventListener("toggle", (event) => {
+  const isOpen = event.newState === "open";
+  mobileExportBtn?.setAttribute("aria-expanded", isOpen ? "true" : "false");
+  if (!isOpen) {
+    activeExportTrigger = null;
   }
+});
 
+const setExportLoadingState = (format, loading) => {
+  isExporting = loading;
+  if (mobileExportBtn) {
+    mobileExportBtn.disabled = loading;
+    mobileExportBtn.classList.toggle("is-exporting", loading);
+    mobileExportBtn.setAttribute("aria-busy", loading ? "true" : "false");
+  }
+  if (mobileExportLabel) {
+    mobileExportLabel.textContent = loading ? "Exporting..." : "Export";
+  }
   if (exportPngBtn) {
-    exportPngBtn.addEventListener("click", () => {
-      if (!resultObjectUrl) return;
-      closeExportPopover();
-      triggerBlobDownload(resultObjectUrl, resultFilename);
-      announcePolite("PNG downloaded.");
-    });
+    exportPngBtn.disabled = loading;
+    exportPngBtn.classList.toggle("is-exporting", loading && format === "png");
   }
-
   if (exportSvgBtn) {
-    exportSvgBtn.addEventListener("click", async () => {
-      if (!activeUrl || isExportingSvg) return;
-      isExportingSvg = true;
-      exportSvgBtn.disabled = true;
-      try {
-        const response = await fetch("/api/generate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            url: activeUrl,
-            style: getSelectedStyle(),
-            color: fgHex,
-            bg_mode: bgMode,
-            bg_color: bgHex,
-            logo: activeLogoDataUrl || null,
-            format: "svg",
-          }),
-        });
-        if (!response.ok) {
-          const errData = await response.json().catch(() => ({ error: "Failed to export SVG." }));
-          closeExportPopover();
-          showValidationError(errData.error || "Failed to export SVG.", true);
-          return;
-        }
-        const svgBlob = await response.blob();
-        const svgFilename =
-          response.headers.get("X-QR-Filename") || resultFilename.replace(/\.png$/i, ".svg");
-        const svgUrl = URL.createObjectURL(svgBlob);
-        closeExportPopover();
-        triggerBlobDownload(svgUrl, svgFilename);
-        setTimeout(() => URL.revokeObjectURL(svgUrl), 1000);
-        announcePolite("SVG downloaded.");
-      } catch {
-        closeExportPopover();
-        showValidationError("Unable to export SVG. Try again.", true);
-      } finally {
-        isExportingSvg = false;
-        exportSvgBtn.disabled = false;
-      }
-    });
+    exportSvgBtn.disabled = loading;
+    exportSvgBtn.classList.toggle("is-exporting", loading && format === "svg");
+  }
+  if (exportPngMeta) {
+    exportPngMeta.textContent = loading && format === "png" ? "Rendering PNG..." : "High-res raster · 300 DPI";
+  }
+  if (exportSvgMeta) {
+    exportSvgMeta.textContent = loading && format === "svg" ? "Rendering SVG..." : "Scalable vector graphic";
+  }
+};
+
+const exportQrAsset = async (format) => {
+  if (!activeUrl || isExporting) return;
+  const normalizedFormat = format === "svg" ? "svg" : "png";
+  const currentStyle = getSelectedStyle();
+  const cacheMap = normalizedFormat === "svg" ? qrSvgCache : qrExportPngCache;
+  const cacheKey = buildExportCacheKey(activeUrl, currentStyle, fgHex, bgMode, bgHex);
+  const cachedAsset = cacheMap.get(cacheKey);
+  if (cachedAsset) {
+    const cachedUrl = URL.createObjectURL(cachedAsset.blob);
+    hidePopoverIfOpen(exportPopover);
+    triggerBlobDownload(cachedUrl, cachedAsset.filename);
+    setTimeout(() => URL.revokeObjectURL(cachedUrl), 1000);
+    announcePolite(`${normalizedFormat.toUpperCase()} downloaded.`);
+    return;
   }
 
-  const requestQrGeneration = async (
-    rawUrl,
-    style,
-    colorHex = fgHex,
-    bgModeVal = bgMode,
-    bgColorHex = bgHex,
-    focusOnError = false,
-    showLoading = true
-  ) => {
-    if (activeController) {
-      activeController.abort();
+  setExportLoadingState(normalizedFormat, true);
+  announcePolite(`Rendering ${normalizedFormat.toUpperCase()} for export.`);
+  try {
+    const response = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: activeUrl,
+        style: currentStyle,
+        color: fgHex,
+        bg_mode: bgMode,
+        bg_color: bgHex,
+        logo: activeLogoDataUrl || null,
+        format: normalizedFormat,
+      }),
+    });
+    if (!response.ok) {
+      const errData = await response.json().catch(() => ({ error: `Failed to export ${normalizedFormat.toUpperCase()}.` }));
+      hidePopoverIfOpen(exportPopover);
+      showValidationError(errData.error || `Failed to export ${normalizedFormat.toUpperCase()}.`, true);
+      return;
     }
-    const controller = new AbortController();
-    activeController = controller;
-    const currentSeq = ++requestSeq;
+    const assetBlob = await response.blob();
+    const defaultExt = normalizedFormat === "svg" ? ".svg" : ".png";
+    const assetFilename =
+      response.headers.get("X-QR-Filename") || resultFilename.replace(/\.(png|svg)$/i, defaultExt);
+    cacheMap.set(cacheKey, { blob: assetBlob, filename: assetFilename });
+    const assetUrl = URL.createObjectURL(assetBlob);
+    hidePopoverIfOpen(exportPopover);
+    triggerBlobDownload(assetUrl, assetFilename);
+    setTimeout(() => URL.revokeObjectURL(assetUrl), 1000);
+    announcePolite(`${normalizedFormat.toUpperCase()} downloaded.`);
+  } catch {
+    hidePopoverIfOpen(exportPopover);
+    showValidationError(`Unable to export ${normalizedFormat.toUpperCase()}. Try again.`, true);
+  } finally {
+    setExportLoadingState(normalizedFormat, false);
+  }
+};
 
-    if (showLoading) {
-      generateBtn.disabled = true;
-      qrStage.classList.add("is-loading");
-    }
+exportPngBtn?.addEventListener("click", () => exportQrAsset("png"));
+exportSvgBtn?.addEventListener("click", () => exportQrAsset("svg"));
 
-    try {
-      const response = await fetch("/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          url: rawUrl,
-          style,
-          color: colorHex,
-          bg_mode: bgModeVal,
-          bg_color: bgColorHex,
-          logo: activeLogoDataUrl || null,
-        }),
-        signal: controller.signal,
-      });
+const syncUrlClearBtn = () => {
+  clearUrlBtn.hidden = urlInput.value.length === 0;
+};
 
-      if (!response.ok) {
-        const errData = await response.json().catch(() => ({ ok: false, error: "Unexpected server response." }));
-        if (currentSeq !== requestSeq) {
-          return;
-        }
-        const message = errData.error || "Failed to generate QR code.";
-        showValidationError(message, !focusOnError);
-        if (focusOnError) {
-          activateMobileTool("link");
-          urlInput.focus();
-        }
-        return;
-      }
-
-      const blob = await response.blob();
-      if (currentSeq !== requestSeq) {
-        return;
-      }
-
-      const rawHeaderUrl = response.headers.get("X-QR-Url");
-      let resolvedUrl = rawUrl;
-      if (rawHeaderUrl) {
-        try {
-          resolvedUrl = decodeURIComponent(rawHeaderUrl);
-        } catch {
-          resolvedUrl = rawHeaderUrl;
-        }
-      }
-      const resolvedStyle = response.headers.get("X-QR-Style") || style;
-      const resolvedFilename = response.headers.get("X-QR-Filename") || `qr-${resolvedStyle}.png`;
-
-      clearValidationError();
-      renderResult(blob, {
-        url: resolvedUrl,
-        style: resolvedStyle,
-        filename: resolvedFilename,
-      });
-    } catch (err) {
-      if (err && err.name === "AbortError") {
-        return;
-      }
-      if (currentSeq !== requestSeq) {
-        return;
-      }
-      const message = "Unable to connect to generator service. Try again.";
-      showValidationError(message, true);
-    } finally {
-      if (currentSeq === requestSeq) {
-        generateBtn.disabled = false;
-        qrStage.classList.remove("is-loading");
-      }
-    }
-  };
-
-  const syncUrlClearBtn = () => {
-    clearUrlBtn.hidden = urlInput.value.length === 0;
-  };
-
-  urlInput.addEventListener("input", () => {
-    hasEditedUrl = true;
-    syncUrlClearBtn();
-    if (urlInput.getAttribute("aria-invalid") === "true" || urlInput.validationMessage) {
-      clearValidationError();
-    }
-  });
-
-  urlInput.addEventListener("change", syncUrlClearBtn);
-
-  clearUrlBtn.addEventListener("click", () => {
-    urlInput.value = "";
-    hasEditedUrl = false;
-    clearValidationError();
-    syncUrlClearBtn();
-    urlInput.focus();
-  });
-
+urlInput.addEventListener("input", () => {
+  hasEditedUrl = true;
   syncUrlClearBtn();
-
-  urlInput.addEventListener("blur", () => {
-    if (!hasEditedUrl && !urlInput.value.trim()) {
-      return;
-    }
-    const errorMsg = validateClientUrl(urlInput.value);
-    if (errorMsg) {
-      showValidationError(errorMsg, true);
-    } else {
-      clearValidationError();
-    }
-  });
-
-  const mobileQuery = window.matchMedia("(max-width: 900px)");
-  const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-
-  const animateMobileTray = (mutateFn) => {
-    if (!mobileTrayClip || !mobileTrayInner || !mobileQuery.matches || reducedMotionQuery.matches) {
-      mutateFn();
-      if (mobileTrayClip) {
-        mobileTrayClip.style.height = "";
-        mobileTrayClip.style.opacity = "";
-      }
-      return;
-    }
-
-    const startHeight = mobileTrayClip.getBoundingClientRect().height;
-    mobileTrayClip.style.transition = "none";
-    mobileTrayClip.style.height = `${startHeight}px`;
-
-    mutateFn();
-
-    const shouldBeOpen =
-      !appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-mobile-editing");
-    const targetHeight = shouldBeOpen ? mobileTrayInner.offsetHeight : 0;
-
-    void mobileTrayClip.offsetHeight;
-    mobileTrayClip.style.transition = "";
-    mobileTrayClip.style.height = `${targetHeight}px`;
-    mobileTrayClip.style.opacity = shouldBeOpen ? "1" : "0";
-  };
-
-  if (mobileTrayClip) {
-    mobileTrayClip.addEventListener("transitionend", (event) => {
-      if (event.target !== mobileTrayClip || event.propertyName !== "height") return;
-      const shouldBeOpen =
-        !appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-mobile-editing");
-      if (shouldBeOpen && mobileQuery.matches) {
-        mobileTrayClip.style.height = "auto";
-      }
-    });
-  }
-
-  const exitMobileEditingState = () => {
-    if (colorPopover.matches(":popover-open")) {
-      colorPopover.hidePopover();
-    }
-    closeExportPopover();
-    appLayout.classList.remove("is-mobile-editing");
-    mobileToolBtns.forEach((btn) => btn.setAttribute("aria-pressed", "false"));
-  };
-
-  const activateMobileTool = (toolName) => {
-    if (!toolName) return;
-    if (colorPopover.matches(":popover-open")) {
-      colorPopover.hidePopover();
-    }
-    closeExportPopover();
-    animateMobileTray(() => {
-      if (appLayout.classList.contains("has-qr")) {
-        appLayout.classList.add("is-mobile-editing");
-      }
-      mobileToolPanels.forEach((panel) => {
-        panel.classList.toggle("is-mobile-active", panel.dataset.mobileTool === toolName);
-      });
-      mobileToolBtns.forEach((btn) => {
-        const isSelected = btn.dataset.tool === toolName;
-        btn.setAttribute("aria-pressed", isSelected ? "true" : "false");
-        if (isSelected) {
-          btn.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
-        }
-      });
-    });
-  };
-
-  const exitMobileEditing = () => {
-    animateMobileTray(exitMobileEditingState);
-  };
-
-  const toggleMobileTool = (toolName) => {
-    if (!toolName) return;
-    const isCurrentlyOpen =
-      appLayout.classList.contains("is-mobile-editing") &&
-      mobileToolPanels.some((panel) => panel.dataset.mobileTool === toolName && panel.classList.contains("is-mobile-active"));
-    if (isCurrentlyOpen) {
-      exitMobileEditing();
-      return;
-    }
-    activateMobileTool(toolName);
-  };
-
-  const enableHorizontalScroll = (containerEl) => {
-    if (!containerEl) return;
-    let isDragging = false;
-    let didScroll = false;
-    let startX = 0;
-    let startScrollLeft = 0;
-
-    containerEl.addEventListener("wheel", (event) => {
-      if (containerEl.scrollWidth <= containerEl.clientWidth) return;
-      if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
-        event.preventDefault();
-        containerEl.scrollLeft += event.deltaY;
-      }
-    }, { passive: false });
-
-    containerEl.addEventListener("pointerdown", (event) => {
-      if (event.pointerType !== "mouse" || event.button !== 0) return;
-      if (containerEl.scrollWidth <= containerEl.clientWidth) return;
-      isDragging = true;
-      didScroll = false;
-      startX = event.clientX;
-      startScrollLeft = containerEl.scrollLeft;
-    });
-
-    window.addEventListener("pointermove", (event) => {
-      if (!isDragging) return;
-      const dx = event.clientX - startX;
-      if (Math.abs(dx) > 5) {
-        didScroll = true;
-      }
-      if (didScroll) {
-        containerEl.scrollLeft = startScrollLeft - dx;
-      }
-    });
-
-    const endDragScroll = () => {
-      if (!isDragging) return;
-      isDragging = false;
-      setTimeout(() => {
-        didScroll = false;
-      }, 0);
-    };
-
-    window.addEventListener("pointerup", endDragScroll);
-    window.addEventListener("pointercancel", endDragScroll);
-
-    containerEl.addEventListener("click", (event) => {
-      if (didScroll) {
-        event.preventDefault();
-        event.stopPropagation();
-        didScroll = false;
-      }
-    }, true);
-  };
-
-  enableHorizontalScroll(mobileToolScroll);
-  enableHorizontalScroll(styleGrid);
-
-  mobileToolBtns.forEach((btn, idx) => {
-    btn.addEventListener("click", () => {
-      toggleMobileTool(btn.dataset.tool);
-    });
-
-    btn.addEventListener("keydown", (event) => {
-      let nextIdx = -1;
-      if (event.key === "ArrowRight") {
-        nextIdx = (idx + 1) % mobileToolBtns.length;
-      } else if (event.key === "ArrowLeft") {
-        nextIdx = (idx - 1 + mobileToolBtns.length) % mobileToolBtns.length;
-      } else if (event.key === "Home") {
-        nextIdx = 0;
-      } else if (event.key === "End") {
-        nextIdx = mobileToolBtns.length - 1;
-      }
-      if (nextIdx < 0) return;
-      event.preventDefault();
-      const targetBtn = mobileToolBtns[nextIdx];
-      targetBtn.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
-      targetBtn.focus();
-    });
-  });
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const errorMsg = validateClientUrl(urlInput.value);
-    if (errorMsg) {
-      activateMobileTool("link");
-      showValidationError(errorMsg, false);
-      urlInput.focus();
-      return;
-    }
+  if (urlInput.getAttribute("aria-invalid") === "true" || urlInput.validationMessage) {
     clearValidationError();
-    const parsedFgHex = parseHexColor(hexInput.value);
-    if (parsedFgHex) {
-      applyHexString(parsedFgHex, "fg", "hex_main", false);
-    } else {
-      activateMobileTool("color");
-      showHexError("fg", "Enter a valid hex code, for example #111827");
-      hexInput.focus();
-      return;
-    }
-    if (bgMode === "filled") {
-      const parsedBgHex = parseHexColor(bgHexInput.value);
-      if (parsedBgHex) {
-        applyHexString(parsedBgHex, "bg", "hex_main", false);
-      } else {
-        activateMobileTool("color");
-        showHexError("bg", "Enter a valid hex code, for example #FFFFFF");
-        bgHexInput.focus();
-        return;
-      }
-    }
-    const targetUrl = urlInput.value.trim() || DEFAULT_DEV_URL;
-    requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, true, true);
-  });
+  }
+});
 
-  styleRadios.forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) {
-        return;
-      }
-      radio.closest(".style-option")?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
-      if (!activeUrl) {
-        return;
-      }
-      const currentInput = urlInput.value.trim();
-      const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : activeUrl;
-      requestQrGeneration(targetUrl, radio.value, fgHex, bgMode, bgHex, false, false);
-    });
-  });
+urlInput.addEventListener("change", syncUrlClearBtn);
 
-  bgModeRadios.forEach((radio) => {
-    radio.addEventListener("change", () => {
-      if (!radio.checked) {
-        return;
-      }
-      bgMode = radio.value;
-      animateMobileTray(() => {
-        syncBackgroundAndContrastUI();
-      });
-      if (!activeUrl) {
-        return;
-      }
-      const currentInput = urlInput.value.trim();
-      const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : activeUrl;
-      requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, false, false);
-    });
-  });
+clearUrlBtn.addEventListener("click", () => {
+  urlInput.value = "";
+  hasEditedUrl = false;
+  clearValidationError();
+  syncUrlClearBtn();
+  urlInput.focus();
+});
 
-  copyUrlBtn.addEventListener("click", async () => {
+syncUrlClearBtn();
+
+urlInput.addEventListener("blur", () => {
+  if (!hasEditedUrl && !urlInput.value.trim()) return;
+  const errorMsg = validateClientUrl(urlInput.value);
+  if (errorMsg) {
+    showValidationError(errorMsg, true);
+  } else {
+    clearValidationError();
+  }
+});
+
+mobileTrayClip?.addEventListener("transitionend", (event) => {
+  if (event.target !== mobileTrayClip || event.propertyName !== "height") return;
+  const shouldBeOpen =
+    !appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-mobile-editing");
+  if (shouldBeOpen && mobileQuery.matches) {
+    mobileTrayClip.style.height = "auto";
+  }
+});
+
+[mobileToolScroll, styleGrid, fgSwatchStrip, bgSwatchStrip].forEach(enableHorizontalScroll);
+
+mobileToolBtns.forEach((btn, idx) => {
+  btn.addEventListener("click", () => toggleMobileTool(btn.dataset.tool));
+
+  btn.addEventListener("keydown", (event) => {
+    const last = mobileToolBtns.length - 1;
+    const keyMap = {
+      ArrowRight: (idx + 1) % mobileToolBtns.length,
+      ArrowLeft: (idx - 1 + mobileToolBtns.length) % mobileToolBtns.length,
+      Home: 0,
+      End: last,
+    };
+    const nextIdx = keyMap[event.key];
+    if (nextIdx === undefined) return;
+    event.preventDefault();
+    const targetBtn = mobileToolBtns[nextIdx];
+    scrollMobileToolIntoView(targetBtn);
+    targetBtn.focus();
+  });
+});
+
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  const errorMsg = validateClientUrl(urlInput.value);
+  if (errorMsg) {
+    activateMobileTool("link");
+    showValidationError(errorMsg, false);
+    urlInput.focus();
+    return;
+  }
+  clearValidationError();
+  requestQrGeneration(urlInput.value.trim() || DEFAULT_DEV_URL, getSelectedStyle(), fgHex, true, true);
+});
+
+styleRadios.forEach((radio) => {
+  radio.addEventListener("change", () => {
+    if (!radio.checked) return;
+    radio.closest(".style-option")?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
     if (!activeUrl) return;
-    clearTimeout(copyResetTimer);
-    try {
-      await navigator.clipboard.writeText(activeUrl);
-      copyUrlBtn.textContent = "Copied";
-      announcePolite("Link copied to clipboard.");
-    } catch {
-      copyUrlBtn.textContent = "Copy failed";
-      announcePolite("Unable to copy link automatically.");
-    }
-    copyResetTimer = setTimeout(() => {
-      copyUrlBtn.textContent = "Copy Link";
-    }, 1800);
+    requestQrGeneration(resolveEffectiveUrl(), radio.value, fgHex, false, true, false);
   });
+});
 
-  const showLogoError = (message) => {
-    logoError.textContent = message;
-    logoError.classList.add("is-visible");
-    announcePolite(message);
-  };
+copyUrlBtn.addEventListener("click", async () => {
+  if (!activeUrl) return;
+  clearTimeout(copyResetTimer);
+  try {
+    await navigator.clipboard.writeText(activeUrl);
+    copyUrlBtn.textContent = "Copied";
+    announcePolite("Link copied to clipboard.");
+  } catch {
+    copyUrlBtn.textContent = "Copy failed";
+    announcePolite("Unable to copy link automatically.");
+  }
+  copyResetTimer = setTimeout(() => {
+    copyUrlBtn.textContent = "Copy Link";
+  }, 1800);
+});
 
-  const clearLogoError = () => {
-    logoError.textContent = "";
-    logoError.classList.remove("is-visible");
-  };
+const showLogoError = (message) => {
+  logoError.textContent = message;
+  logoError.classList.add("is-visible");
+  announcePolite(message);
+};
 
-  const syncLogoUI = (labelText = "") => {
-    if (activeLogoDataUrl) {
-      logoThumbImg.src = activeLogoDataUrl;
-      logoThumbImg.hidden = false;
-      logoPlaceholderBox.hidden = true;
-      logoBtnLabel.textContent = labelText || "Logo ready";
-      logoEditBtn.hidden = !lastLogoFile;
-      logoRemoveBtn.hidden = false;
-    } else {
-      logoThumbImg.src = "";
-      logoThumbImg.hidden = true;
-      logoPlaceholderBox.hidden = false;
-      logoBtnLabel.textContent = "Upload logo";
-      logoEditBtn.hidden = true;
-      logoRemoveBtn.hidden = true;
-    }
-  };
+const clearLogoError = () => {
+  logoError.textContent = "";
+  logoError.classList.remove("is-visible");
+};
 
-  const cropState = {
-    file: null,
-    image: null,
-    objectUrl: "",
-    fileName: "",
-    generateIfEmpty: false,
-    usePreviousCrop: false,
-    stageW: 0,
-    stageH: 0,
-    frameLeft: 0,
-    frameTop: 0,
-    frameSize: 216,
-    baseScale: 1,
-    zoom: 1,
-    minZoom: 0.5,
-    maxZoom: 4,
-    imgX: 0,
-    imgY: 0,
-    loadToken: 0,
-  };
-  const activePointers = new Map();
-  let dragLastPoint = null;
-  let pinchPrev = null;
+const syncLogoUI = (labelText = "") => {
+  if (activeLogoDataUrl) {
+    logoThumbImg.src = activeLogoDataUrl;
+    logoThumbImg.hidden = false;
+    logoPlaceholderBox.hidden = true;
+    logoBtnLabel.textContent = labelText || "Logo ready";
+    logoEditBtn.hidden = !lastLogoFile;
+    logoRemoveBtn.hidden = false;
+  } else {
+    logoThumbImg.src = "";
+    logoThumbImg.hidden = true;
+    logoPlaceholderBox.hidden = false;
+    logoBtnLabel.textContent = "Upload logo (Max 5MB)";
+    logoEditBtn.hidden = true;
+    logoRemoveBtn.hidden = true;
+  }
+};
 
-  const getScaledImageSize = () => {
-    if (!cropState.image) return { imgW: 0, imgH: 0 };
-    const totalScale = cropState.baseScale * cropState.zoom;
-    return {
-      imgW: cropState.image.naturalWidth * totalScale,
-      imgH: cropState.image.naturalHeight * totalScale,
-    };
-  };
-
-  const clampImagePosition = () => {
-    const { imgW, imgH } = getScaledImageSize();
-    const { frameLeft, frameTop, frameSize } = cropState;
-    if (imgW >= frameSize) {
-      cropState.imgX = clamp(cropState.imgX, frameLeft + frameSize - imgW, frameLeft);
-    } else {
-      cropState.imgX = clamp(cropState.imgX, frameLeft, frameLeft + frameSize - imgW);
-    }
-    if (imgH >= frameSize) {
-      cropState.imgY = clamp(cropState.imgY, frameTop + frameSize - imgH, frameTop);
-    } else {
-      cropState.imgY = clamp(cropState.imgY, frameTop, frameTop + frameSize - imgH);
-    }
-  };
-
-  const recalcCropGeometry = (preserveExistingCrop = true) => {
-    if (!cropState.image) return;
-    const prevNorm = preserveExistingCrop && cropState.frameSize > 0
-      ? {
-          normX: (cropState.imgX - cropState.frameLeft) / cropState.frameSize,
-          normY: (cropState.imgY - cropState.frameTop) / cropState.frameSize,
-        }
-      : null;
-    const stageW = cropStage.clientWidth;
-    const stageH = cropStage.clientHeight;
-    const frameSize = cropFrame.clientWidth || 216;
-    const frameLeft = (stageW - frameSize) / 2;
-    const frameTop = (stageH - frameSize) / 2;
-    const baseScale = Math.max(frameSize / cropState.image.naturalWidth, frameSize / cropState.image.naturalHeight);
-
-    cropState.stageW = stageW;
-    cropState.stageH = stageH;
-    cropState.frameLeft = frameLeft;
-    cropState.frameTop = frameTop;
-    cropState.frameSize = frameSize;
-    cropState.baseScale = baseScale;
-
-    if (prevNorm) {
-      cropState.imgX = frameLeft + prevNorm.normX * frameSize;
-      cropState.imgY = frameTop + prevNorm.normY * frameSize;
-      clampImagePosition();
-    } else {
-      const { imgW, imgH } = getScaledImageSize();
-      cropState.imgX = frameLeft + (frameSize - imgW) / 2;
-      cropState.imgY = frameTop + (frameSize - imgH) / 2;
-    }
-    renderCropImage();
-  };
-
-  const renderCropImage = () => {
-    const { imgW, imgH } = getScaledImageSize();
-    cropSourceImg.style.left = `${cropState.imgX}px`;
-    cropSourceImg.style.top = `${cropState.imgY}px`;
-    cropSourceImg.style.width = `${imgW}px`;
-    cropSourceImg.style.height = `${imgH}px`;
-    cropZoomSlider.value = cropState.zoom.toFixed(2);
-  };
-
-  const setZoomAroundPoint = (nextZoom, anchorX, anchorY) => {
-    const clampedZoom = clamp(nextZoom, cropState.minZoom, cropState.maxZoom);
-    const ratio = clampedZoom / cropState.zoom;
-    cropState.imgX = anchorX - (anchorX - cropState.imgX) * ratio;
-    cropState.imgY = anchorY - (anchorY - cropState.imgY) * ratio;
-    cropState.zoom = clampedZoom;
-    clampImagePosition();
-    renderCropImage();
-  };
-
-  const cleanupCropSession = () => {
-    cropState.loadToken += 1;
-    activePointers.clear();
-    dragLastPoint = null;
-    pinchPrev = null;
-    cropStage.classList.remove("is-dragging");
-    if (cropState.objectUrl) {
-      URL.revokeObjectURL(cropState.objectUrl);
-      cropState.objectUrl = "";
-    }
-    cropState.image = null;
-    cropSourceImg.src = "";
-    logoInput.value = "";
-  };
-
-  const openLogoEditor = async (file, generateIfEmpty = false, usePreviousCrop = false) => {
-    if (!file) return;
-    clearLogoError();
-
-    const allowedTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"];
-    if (!allowedTypes.includes(file.type)) {
-      showLogoError("Use PNG, JPG, WebP, or GIF image.");
-      logoInput.value = "";
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      showLogoError("Logo file must be under 5 MB.");
-      logoInput.value = "";
-      return;
-    }
-
-    cleanupCropSession();
-    const token = ++cropState.loadToken;
-    cropState.file = file;
-    cropState.fileName = file.name;
-    cropState.generateIfEmpty = generateIfEmpty;
-    cropState.usePreviousCrop = usePreviousCrop;
-
-    logoEditorDialog.removeAttribute("data-closing");
-    logoEditorLoading.hidden = false;
-    logoEditorWorkspace.hidden = true;
-    logoDialogApplyBtn.disabled = true;
-
-    if (!logoEditorDialog.open) {
-      logoEditorDialog.showModal();
-    }
-
-    const objectUrl = URL.createObjectURL(file);
-    cropState.objectUrl = objectUrl;
-    const img = new Image();
-
-    const failLoad = (message) => {
-      if (token !== cropState.loadToken) return;
-      if (logoEditorDialog.open) {
-        closeLogoModal("error");
-      }
-      showLogoError(message);
-    };
-
-    img.onerror = () => failLoad("Unable to read selected image.");
-
-    img.onload = async () => {
-      try {
-        if (img.decode) {
-          await img.decode();
-        }
-      } catch {
-      }
-      if (token !== cropState.loadToken || !logoEditorDialog.open) return;
-      if (!img.naturalWidth || !img.naturalHeight) {
-        failLoad("Unable to read selected image.");
-        return;
-      }
-
-      logoEditorLoading.hidden = true;
-      logoEditorWorkspace.hidden = false;
-      logoDialogApplyBtn.disabled = false;
-      cropSourceImg.src = objectUrl;
-
-      requestAnimationFrame(() => {
-        if (token !== cropState.loadToken || !logoEditorDialog.open) return;
-
-        cropState.image = img;
-        cropZoomSlider.min = String(cropState.minZoom);
-        cropZoomSlider.max = String(cropState.maxZoom);
-
-        if (cropState.usePreviousCrop && lastCropNorm) {
-          cropState.zoom = clamp(lastCropNorm.zoom, cropState.minZoom, cropState.maxZoom);
-          recalcCropGeometry(false);
-          cropState.imgX = cropState.frameLeft + lastCropNorm.normX * cropState.frameSize;
-          cropState.imgY = cropState.frameTop + lastCropNorm.normY * cropState.frameSize;
-          clampImagePosition();
-          renderCropImage();
-        } else {
-          cropState.zoom = 1;
-          recalcCropGeometry(false);
-        }
-
-        cropStage.focus();
-      });
-    };
-
-    img.src = objectUrl;
-  };
-
-  const getPinchMetrics = () => {
-    const pts = Array.from(activePointers.values());
-    const p1 = pts[0];
-    const p2 = pts[1];
-    const stageRect = cropStage.getBoundingClientRect();
-    const midX = (p1.x + p2.x) / 2 - stageRect.left;
-    const midY = (p1.y + p2.y) / 2 - stageRect.top;
-    const dist = Math.max(1, Math.hypot(p2.x - p1.x, p2.y - p1.y));
-    return { midX, midY, dist };
-  };
-
-  cropStage.addEventListener("pointerdown", (event) => {
-    if (!cropState.image) return;
-    event.preventDefault();
-    cropStage.setPointerCapture(event.pointerId);
-    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-    cropStage.classList.add("is-dragging");
-
-    if (activePointers.size === 1) {
-      dragLastPoint = { x: event.clientX, y: event.clientY };
-      pinchPrev = null;
-    } else if (activePointers.size === 2) {
-      dragLastPoint = null;
-      pinchPrev = getPinchMetrics();
-    }
-  });
-
-  cropStage.addEventListener("pointermove", (event) => {
-    if (!cropState.image || !activePointers.has(event.pointerId)) return;
-    activePointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
-
-    if (activePointers.size === 1 && dragLastPoint) {
-      const dx = event.clientX - dragLastPoint.x;
-      const dy = event.clientY - dragLastPoint.y;
-      dragLastPoint = { x: event.clientX, y: event.clientY };
-      cropState.imgX += dx;
-      cropState.imgY += dy;
-      clampImagePosition();
-      renderCropImage();
-    } else if (activePointers.size === 2) {
-      const current = getPinchMetrics();
-      if (pinchPrev) {
-        cropState.imgX += current.midX - pinchPrev.midX;
-        cropState.imgY += current.midY - pinchPrev.midY;
-        const nextZoom = cropState.zoom * (current.dist / pinchPrev.dist);
-        setZoomAroundPoint(nextZoom, current.midX, current.midY);
-      }
-      pinchPrev = current;
-    }
-  });
-
-  const handleCropPointerEnd = (event) => {
-    if (!activePointers.has(event.pointerId)) return;
-    activePointers.delete(event.pointerId);
-
-    if (activePointers.size === 1) {
-      const remaining = Array.from(activePointers.values())[0];
-      dragLastPoint = { x: remaining.x, y: remaining.y };
-      pinchPrev = null;
-    } else if (activePointers.size === 0) {
-      dragLastPoint = null;
-      pinchPrev = null;
-      cropStage.classList.remove("is-dragging");
-    }
-  };
-
-  cropStage.addEventListener("pointerup", handleCropPointerEnd);
-  cropStage.addEventListener("pointercancel", handleCropPointerEnd);
-
-  cropStage.addEventListener("wheel", (event) => {
-    if (!cropState.image) return;
-    event.preventDefault();
-    const rect = cropStage.getBoundingClientRect();
-    const anchorX = event.clientX - rect.left;
-    const anchorY = event.clientY - rect.top;
-    const factor = Math.exp(-event.deltaY * 0.0022);
-    setZoomAroundPoint(cropState.zoom * factor, anchorX, anchorY);
-  }, { passive: false });
-
-  cropStage.addEventListener("keydown", (event) => {
-    if (!cropState.image) return;
-    const step = event.shiftKey ? 12 : 3;
-    let handled = true;
-    if (event.key === "ArrowLeft") {
-      cropState.imgX -= step;
-    } else if (event.key === "ArrowRight") {
-      cropState.imgX += step;
-    } else if (event.key === "ArrowUp") {
-      cropState.imgY -= step;
-    } else if (event.key === "ArrowDown") {
-      cropState.imgY += step;
-    } else {
-      handled = false;
-    }
-    if (!handled) return;
-    event.preventDefault();
-    clampImagePosition();
-    renderCropImage();
-  });
-
-  cropZoomSlider.addEventListener("input", () => {
-    if (!cropState.image) return;
-    const centerX = cropState.frameLeft + cropState.frameSize / 2;
-    const centerY = cropState.frameTop + cropState.frameSize / 2;
-    setZoomAroundPoint(Number(cropZoomSlider.value), centerX, centerY);
-  });
-
-  let supportsDisplayTransition;
-
-  const canTransitionDisplay = () => {
-    if (supportsDisplayTransition !== undefined) return supportsDisplayTransition;
-    if (!window.CSS?.supports?.("transition-behavior", "allow-discrete") || !document.body) {
-      return false;
-    }
-    const probe = document.createElement("div");
-    probe.style.cssText = "transition: display 1s allow-discrete !important; display: block;";
-    document.body.appendChild(probe);
-    getComputedStyle(probe).display;
-    probe.style.display = "none";
-    supportsDisplayTransition = getComputedStyle(probe).display === "block";
-    probe.remove();
-    return supportsDisplayTransition;
-  };
-
-  const supportsTopLayerExit = () => window.CSS?.supports?.("overlay", "auto") && canTransitionDisplay();
-
-  const closeLogoModal = async (returnValue = "cancel") => {
-    if (!logoEditorDialog.open) return;
-    if (!supportsTopLayerExit()) {
-      if (logoEditorDialog.hasAttribute("data-closing")) return;
-      logoEditorDialog.setAttribute("data-closing", "");
-      const animations = logoEditorDialog.getAnimations({ subtree: true });
-      if (animations.length > 0) {
-        await Promise.race([
-          Promise.allSettled(animations.map((anim) => anim.finished)),
-          new Promise((resolve) => setTimeout(resolve, 1000)),
-        ]);
-      }
-      if (!logoEditorDialog.hasAttribute("data-closing")) return;
-      logoEditorDialog.removeAttribute("data-closing");
-    }
-    logoEditorDialog.close(returnValue);
-  };
-
-  logoDialogApplyBtn.addEventListener("click", () => {
-    if (!cropState.image) return;
-    const img = cropState.image;
-    const { imgW, imgH } = getScaledImageSize();
-    const targetSize = 1024;
-    const outScale = targetSize / cropState.frameSize;
-
-    const canvas = document.createElement("canvas");
-    canvas.width = targetSize;
-    canvas.height = targetSize;
-    const ctx = canvas.getContext("2d");
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.clearRect(0, 0, targetSize, targetSize);
-    ctx.drawImage(
-      img,
-      (cropState.imgX - cropState.frameLeft) * outScale,
-      (cropState.imgY - cropState.frameTop) * outScale,
-      imgW * outScale,
-      imgH * outScale
-    );
-
-    activeLogoDataUrl = canvas.toDataURL("image/png");
-    lastLogoFile = cropState.file;
-    lastCropNorm = {
-      normX: (cropState.imgX - cropState.frameLeft) / cropState.frameSize,
-      normY: (cropState.imgY - cropState.frameTop) / cropState.frameSize,
-      zoom: cropState.zoom,
-    };
-    const shortName = cropState.fileName.length > 18
-      ? `${cropState.fileName.slice(0, 15)}...`
-      : cropState.fileName;
-    const shouldGenerateIfEmpty = cropState.generateIfEmpty;
-
-    closeLogoModal("apply");
+const logoEditor = createLogoEditor({
+  dialog: document.getElementById("logo_editor_dialog"),
+  loadingEl: document.getElementById("logo_editor_loading"),
+  workspaceEl: document.getElementById("logo_editor_workspace"),
+  cropStage: document.getElementById("crop_stage"),
+  cropSourceImg: document.getElementById("crop_source_img"),
+  cropFrame: document.getElementById("crop_frame"),
+  zoomSlider: document.getElementById("crop_zoom_slider"),
+  cancelBtn: document.getElementById("logo_dialog_cancel_btn"),
+  applyBtn: document.getElementById("logo_dialog_apply_btn"),
+  logoInput,
+  onError: showLogoError,
+  onClearError: clearLogoError,
+  onApply({ dataUrl, file, fileName, cropNorm, generateIfEmpty }) {
+    activeLogoDataUrl = dataUrl;
+    logoRevision += 1;
+    lastLogoFile = file;
+    lastCropNorm = cropNorm;
+    const shortName = fileName.length > 18 ? `${fileName.slice(0, 15)}...` : fileName;
     syncLogoUI(shortName);
 
     if (activeUrl) {
-      const currentInput = urlInput.value.trim();
-      const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : activeUrl;
-      requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, false, false);
-    } else if (shouldGenerateIfEmpty) {
-      const currentInput = urlInput.value.trim();
-      const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : DEFAULT_DEV_URL;
-      requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, false, true);
+      requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), fgHex, false, true, false);
+    } else if (generateIfEmpty) {
+      requestQrGeneration(resolveEffectiveUrl(DEFAULT_DEV_URL), getSelectedStyle(), fgHex, false, true);
     } else {
       announcePolite("Center logo ready.");
     }
-  });
+  },
+});
 
-  logoDialogCancelBtn.addEventListener("click", () => {
-    closeLogoModal("cancel");
-  });
+logoUploadBtn.addEventListener("click", () => logoInput.click());
 
-  logoEditorDialog.addEventListener("cancel", (event) => {
+logoEditBtn.addEventListener("click", () => {
+  if (lastLogoFile) {
+    logoEditor.open(lastLogoFile, { generateIfEmpty: false, previousCrop: lastCropNorm });
+  }
+});
+
+logoInput.addEventListener("change", () => {
+  const file = logoInput.files?.[0];
+  if (file) {
+    logoEditor.open(file);
+  }
+});
+
+logoRemoveBtn.addEventListener("click", () => {
+  activeLogoDataUrl = "";
+  logoRevision += 1;
+  lastLogoFile = null;
+  lastCropNorm = null;
+  logoInput.value = "";
+  clearLogoError();
+  syncLogoUI();
+  if (activeUrl) {
+    requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), fgHex, false, true, false);
+  }
+});
+
+const enterQrFocusMode = (pushHistory = true) => {
+  if (!appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-qr-focused")) return;
+  closeFloatingPopovers();
+  syncSidebarFocusMetrics();
+  appLayout.classList.add("is-qr-focused");
+  syncLayoutInertState();
+  syncBackgroundAndContrastUI();
+  qrFrame.setAttribute("aria-pressed", "true");
+  if (pushHistory && (!history.state || !history.state.qrFocus)) {
+    history.pushState({ qrFocus: true }, "");
+  }
+  announcePolite("Expanded QR preview.");
+};
+
+const exitQrFocusMode = (syncHistory = true) => {
+  if (!appLayout.classList.contains("is-qr-focused")) return;
+  syncSidebarFocusMetrics();
+  appLayout.classList.remove("is-qr-focused");
+  syncLayoutInertState();
+  syncBackgroundAndContrastUI();
+  qrFrame.setAttribute("aria-pressed", "false");
+  if (syncHistory && history.state && history.state.qrFocus) {
+    history.back();
+  }
+  announcePolite("Returned to QR editor.");
+};
+
+qrFrame.addEventListener("click", () => {
+  if (!appLayout.classList.contains("has-qr")) return;
+  if (appLayout.classList.contains("is-qr-focused")) {
+    exitQrFocusMode(true);
+  } else {
+    enterQrFocusMode(true);
+  }
+});
+
+qrFrame.addEventListener("keydown", (event) => {
+  if (!appLayout.classList.contains("has-qr")) return;
+  if (event.key === "Enter" || event.key === " ") {
     event.preventDefault();
-    closeLogoModal("cancel");
-  });
+    qrFrame.click();
+  }
+});
 
-  logoEditorDialog.addEventListener("close", () => {
-    logoEditorDialog.removeAttribute("data-closing");
-    logoEditorDialog.returnValue = "";
-    const animations = logoEditorDialog.getAnimations({ subtree: true });
-    if (animations.length > 0) {
-      Promise.allSettled(animations.map((anim) => anim.finished)).then(() => {
-        if (!logoEditorDialog.open) {
-          cleanupCropSession();
-        }
-      });
-    } else {
-      cleanupCropSession();
-    }
-  });
+qrFrame.addEventListener("dragover", (event) => {
+  event.preventDefault();
+  qrFrame.classList.add("is-dragover");
+});
 
-  logoUploadBtn.addEventListener("click", () => {
-    logoInput.click();
-  });
+qrFrame.addEventListener("dragleave", () => {
+  qrFrame.classList.remove("is-dragover");
+});
 
-  logoEditBtn.addEventListener("click", () => {
-    if (lastLogoFile) {
-      openLogoEditor(lastLogoFile, false, true);
-    }
-  });
+qrFrame.addEventListener("drop", (event) => {
+  event.preventDefault();
+  qrFrame.classList.remove("is-dragover");
+  const file = event.dataTransfer?.files?.[0];
+  if (file) {
+    logoEditor.open(file, { generateIfEmpty: true });
+  }
+});
 
-  logoInput.addEventListener("change", () => {
-    const file = logoInput.files?.[0];
-    if (file) {
-      openLogoEditor(file, false, false);
-    }
-  });
+window.addEventListener("popstate", () => {
+  if (appLayout.classList.contains("is-qr-focused") && (!history.state || !history.state.qrFocus)) {
+    exitQrFocusMode(false);
+  }
+});
 
-  logoRemoveBtn.addEventListener("click", () => {
-    activeLogoDataUrl = "";
-    lastLogoFile = null;
-    lastCropNorm = null;
-    logoInput.value = "";
-    clearLogoError();
-    syncLogoUI();
-    if (activeUrl) {
-      const currentInput = urlInput.value.trim();
-      const targetUrl = currentInput && !validateClientUrl(currentInput) ? currentInput : activeUrl;
-      requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, bgMode, bgHex, false, false);
-    }
-  });
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if (contrastFixPopover && contrastFixPopover.matches(":popover-open")) {
+    hidePopoverIfOpen(contrastFixPopover);
+    return;
+  }
+  if (colorPopover.matches(":popover-open")) {
+    hidePopoverIfOpen(colorPopover);
+    return;
+  }
+  if (
+    appLayout.classList.contains("is-qr-focused") &&
+    !document.getElementById("logo_editor_dialog").open &&
+    (!exportPopover || !exportPopover.matches(":popover-open"))
+  ) {
+    exitQrFocusMode(true);
+  }
+});
 
-  const syncSidebarFocusMetrics = () => {
-    if (sidebarPane) {
-      appLayout.style.setProperty("--sidebar-focus-w", `${sidebarPane.offsetWidth}px`);
-      appLayout.style.setProperty("--sidebar-focus-h", `${sidebarPane.offsetHeight}px`);
-    }
-    if (mobileTopbar) {
-      appLayout.style.setProperty("--topbar-focus-h", `${mobileTopbar.offsetHeight}px`);
-    }
-  };
-
-  const enterQrFocusMode = (pushHistory = true) => {
-    if (!appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-qr-focused")) return;
-    if (colorPopover.matches(":popover-open")) {
-      colorPopover.hidePopover();
-    }
-    closeExportPopover();
+window.addEventListener("resize", () => {
+  if (!mobileQuery.matches && mobileTrayClip) {
+    mobileTrayClip.style.height = "";
+    mobileTrayClip.style.opacity = "";
+  }
+  syncLayoutInertState();
+  if (!appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-qr-focused")) {
     syncSidebarFocusMetrics();
-    appLayout.classList.add("is-qr-focused");
-    if (sidebarPane) {
-      sidebarPane.inert = true;
-    }
-    if (mobileTopbar) {
-      mobileTopbar.inert = true;
-    }
-    qrFrame.setAttribute("aria-pressed", "true");
-    if (pushHistory && (!history.state || !history.state.qrFocus)) {
-      history.pushState({ qrFocus: true }, "");
-    }
-    announcePolite("Expanded QR preview.");
-  };
+  }
+  if (colorPopover.matches(":popover-open")) {
+    positionColorPopover();
+  }
+  if (exportPopover && exportPopover.matches(":popover-open")) {
+    positionExportPopover();
+  }
+  if (contrastFixPopover && contrastFixPopover.matches(":popover-open")) {
+    positionContrastFixPopover();
+  }
+  if (contrastSnackbar && contrastSnackbar.matches(":popover-open")) {
+    positionContrastSnackbar(false);
+  }
+  logoEditor.handleResize();
+});
 
-  const exitQrFocusMode = (syncHistory = true) => {
-    if (!appLayout.classList.contains("is-qr-focused")) return;
-    syncSidebarFocusMetrics();
-    appLayout.classList.remove("is-qr-focused");
-    if (sidebarPane) {
-      sidebarPane.inert = false;
-    }
-    if (mobileTopbar) {
-      mobileTopbar.inert = false;
-    }
-    qrFrame.setAttribute("aria-pressed", "false");
-    if (syncHistory && history.state && history.state.qrFocus) {
-      history.back();
-    }
-    announcePolite("Returned to QR editor.");
-  };
+window.addEventListener("pagehide", () => {
+  asciiLoader.stop();
+  qrPreviewCache.clear();
+  qrExportPngCache.clear();
+  qrSvgCache.clear();
+  if (lastObjectUrl) {
+    URL.revokeObjectURL(lastObjectUrl);
+    lastObjectUrl = "";
+  }
+  if (resultObjectUrl) {
+    URL.revokeObjectURL(resultObjectUrl);
+    resultObjectUrl = "";
+  }
+});
 
-  qrFrame.addEventListener("click", () => {
-    if (!appLayout.classList.contains("has-qr")) return;
-    if (appLayout.classList.contains("is-qr-focused")) {
-      exitQrFocusMode(true);
-    } else {
-      enterQrFocusMode(true);
-    }
-  });
-
-  qrFrame.addEventListener("keydown", (event) => {
-    if (!appLayout.classList.contains("has-qr")) return;
-    if (event.key === "Enter" || event.key === " ") {
-      event.preventDefault();
-      qrFrame.click();
-    }
-  });
-
-  window.addEventListener("popstate", () => {
-    if (appLayout.classList.contains("is-qr-focused") && (!history.state || !history.state.qrFocus)) {
-      exitQrFocusMode(false);
-    }
-  });
-
-  document.addEventListener("keydown", (event) => {
-    if (
-      event.key === "Escape" &&
-      appLayout.classList.contains("is-qr-focused") &&
-      !logoEditorDialog.open &&
-      !colorPopover.matches(":popover-open") &&
-      (!exportPopover || !exportPopover.matches(":popover-open"))
-    ) {
-      exitQrFocusMode(true);
-    }
-  });
-
-  qrFrame.addEventListener("dragover", (event) => {
-    event.preventDefault();
-    qrFrame.classList.add("is-dragover");
-  });
-
-  qrFrame.addEventListener("dragleave", () => {
-    qrFrame.classList.remove("is-dragover");
-  });
-
-  qrFrame.addEventListener("drop", (event) => {
-    event.preventDefault();
-    qrFrame.classList.remove("is-dragover");
-    const file = event.dataTransfer?.files?.[0];
-    if (file) {
-      openLogoEditor(file, true);
-    }
-  });
-
-  window.addEventListener("pagehide", () => {
-    if (lastObjectUrl) {
-      URL.revokeObjectURL(lastObjectUrl);
-      lastObjectUrl = "";
-    }
-    if (resultObjectUrl) {
-      URL.revokeObjectURL(resultObjectUrl);
-      resultObjectUrl = "";
-    }
-  });
-
-  const initFgRgb = hexToRgb(fgHex);
-  hsbByTarget.fg = rgbToHsb(initFgRgb.r, initFgRgb.g, initFgRgb.b, 221);
-  const initBgRgb = hexToRgb(bgHex);
-  hsbByTarget.bg = rgbToHsb(initBgRgb.r, initBgRgb.g, initBgRgb.b, 0);
-  syncColorUI("bg", "init");
-  syncColorUI("fg", "init");
-})();
+const initFgRgb = hexToRgb(fgHex);
+hsbByTarget.fg = rgbToHsb(initFgRgb.r, initFgRgb.g, initFgRgb.b, 221);
+const initBgRgb = hexToRgb(bgHex);
+hsbByTarget.bg = rgbToHsb(initBgRgb.r, initBgRgb.g, initBgRgb.b, 0);
+syncColorUI("bg", "init");
+syncColorUI("fg", "init");
+syncSidebarFocusMetrics();
+syncLayoutInertState();
+void appLayout.offsetHeight;
+appLayout.classList.add("is-motion-ready");

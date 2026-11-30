@@ -6,70 +6,60 @@
   <meta name="color-scheme" content="light">
   <title>QR Code Generator</title>
   <link rel="stylesheet" href="/static/src/css/style.css">
-  <script src="/static/src/js/app.js" defer></script>
+  <script type="module" src="/static/src/js/app.js"></script>
 </head>
 <body>
   <main id="app_layout" class="app-layout">
-    <header id="mobile_topbar" class="mobile-topbar">
-      <span class="mobile-brand-title">QR Code</span>
-      <button
-        id="mobile_export_btn"
-        class="primary-btn export-trigger-btn mobile-export-btn"
-        type="button"
-        aria-expanded="false"
-        aria-controls="export_popover"
-      >
-        <svg class="export-btn-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-          <path d="M10 3.5v9m0 0-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
-        <span>Export</span>
-        <svg class="export-chevron-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
-          <path d="M5.75 7.75 10 12l4.25-4.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-        </svg>
-      </button>
-    </header>
-
     <section class="preview-pane" aria-label="QR code preview">
-      <div id="qr_stage" class="qr-stage">
-        <div class="qr-frame">
-          <p id="qr_empty_state" class="qr-empty">No QR code yet</p>
-          <img
-            id="qr_preview_img"
-            class="qr-image"
-            src=""
-            alt="Generated QR code"
-            width="518"
-            height="518"
-            hidden
-          >
-        </div>
+      <header id="mobile_topbar" class="mobile-topbar">
+        <h1 id="app_title" class="mobile-brand-title">QR Code</h1>
+        <button
+          id="mobile_export_btn"
+          class="primary-btn export-trigger-btn mobile-export-btn"
+          type="button"
+          aria-expanded="false"
+          aria-controls="export_popover"
+        >
+          <svg class="export-btn-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+            <path d="M10 3.5v9m0 0-3.5-3.5M10 12.5l3.5-3.5M4 15.5h12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+          <span class="export-loading-spinner" aria-hidden="true"></span>
+          <span id="mobile_export_label">Export</span>
+          <svg class="export-chevron-icon" viewBox="0 0 20 20" width="14" height="14" aria-hidden="true">
+            <path d="M5.75 7.75 10 12l4.25-4.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
+          </svg>
+        </button>
+      </header>
 
-        <div id="qr_result_meta" class="result-actions" hidden>
-          <div class="action-row">
-            <button
-              id="export_btn"
-              class="primary-btn export-trigger-btn download-btn"
-              type="button"
-              aria-expanded="false"
-              aria-controls="export_popover"
+      <div class="preview-stage-wrap">
+        <div id="qr_stage" class="qr-stage">
+          <div class="qr-frame">
+            <p id="qr_empty_state" class="qr-empty">No QR code yet</p>
+            <img
+              id="qr_preview_img"
+              class="qr-image"
+              src=""
+              alt="Generated QR code"
+              width="518"
+              height="518"
+              hidden
             >
-              <span>Export</span>
-              <svg class="export-chevron-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                <path d="M5.75 7.75 10 12l4.25-4.25" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </button>
-            <button id="copy_url_btn" class="secondary-btn" type="button">Copy Link</button>
+            <div id="qr_ascii_loader" class="qr-ascii-loader" aria-hidden="true">
+              <div id="qr_ascii_matrix" class="qr-ascii-matrix"></div>
+            </div>
           </div>
-          <p id="encoded_url_text" class="encoded-url"></p>
+
+          <div id="qr_result_meta" class="result-actions" hidden>
+            <div class="action-row">
+              <button id="copy_url_btn" class="secondary-btn" type="button">Copy Link</button>
+            </div>
+            <p id="encoded_url_text" class="encoded-url"></p>
+          </div>
         </div>
       </div>
     </section>
 
-    <aside class="sidebar-pane" aria-labelledby="app_title">
-      <header class="sidebar-header">
-        <h1 id="app_title" class="workspace-title">QR Code</h1>
-      </header>
-
+    <aside class="sidebar-pane" aria-label="QR code settings">
       <div id="mobile_tray_clip" class="mobile-tray-clip">
         <div class="mobile-tray-inner">
           <form id="qr_form" class="qr-form" novalidate>
@@ -110,7 +100,9 @@
           <div id="url_error" class="error-msg">Enter a valid link, for example https://example.com</div>
         </div>
 
-        <fieldset id="style_fieldset" class="style-fieldset" data-mobile-tool="style">
+        <div id="qr_advanced_tools" class="qr-advanced-tools">
+          <div class="qr-advanced-tools-inner">
+            <fieldset id="style_fieldset" class="style-fieldset" data-mobile-tool="style">
           <legend class="field-label">Style</legend>
           <div class="style-grid">
             <div class="style-option">
@@ -169,112 +161,68 @@
 
         <div id="color_panel" class="color-panel" data-mobile-tool="color">
           <div id="color_group" class="field-group">
-          <label for="hex_input" class="field-label">QR color</label>
-          <div id="fg_color_bar" class="color-bar">
-            <button
-              id="color_dropdown_btn"
-              class="color-trigger"
-              type="button"
-              aria-expanded="false"
-              aria-controls="color_popover"
-            >
-              <span id="color_swatch_dot" class="color-dot" aria-hidden="true"></span>
-              <span class="color-trigger-label">Pick color</span>
-              <svg class="chevron-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
-              </svg>
-            </button>
-
-            <input
-              id="hex_input"
-              class="hex-input"
-              type="text"
-              value="#111827"
-              maxlength="7"
-              autocomplete="off"
-              autocorrect="off"
-              autocapitalize="none"
-              spellcheck="false"
-              placeholder="#111827"
-              aria-label="QR hex color code"
-              aria-invalid="false"
-              data-error="hex_error"
-            >
-          </div>
-          <div id="hex_error" class="error-msg">Enter a valid hex code, for example #111827</div>
-        </div>
-
-        <div id="bg_group" class="field-group">
-          <fieldset class="style-fieldset">
-            <legend class="field-label">Background</legend>
-            <div class="bg-mode-grid" role="radiogroup" aria-label="Background mode">
-              <label class="style-option">
-                <input
-                  id="bg_mode_filled"
-                  class="style-radio"
-                  type="radio"
-                  name="bg_mode"
-                  value="filled"
-                  checked
-                >
-                <span class="mode-pill">Filled</span>
-              </label>
-              <label class="style-option">
-                <input
-                  id="bg_mode_transparent"
-                  class="style-radio"
-                  type="radio"
-                  name="bg_mode"
-                  value="transparent"
-                >
-                <span class="mode-pill">Transparent</span>
-              </label>
+            <label for="fg_wheel_picker_btn" class="field-label">QR color</label>
+            <div id="fg_color_bar" class="color-bar">
+              <div id="fg_swatch_strip" class="color-swatch-strip" role="group" aria-label="QR color suggestions and history">
+                <div class="color-wheel-sticky-slot">
+                  <button
+                    id="fg_wheel_picker_btn"
+                    class="color-wheel-plus-btn"
+                    type="button"
+                    aria-label="Custom QR color picker"
+                    aria-expanded="false"
+                    aria-controls="color_popover"
+                  >
+                    <svg class="color-plus-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                      <path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"></path>
+                    </svg>
+                  </button>
+                </div>
+                <div id="fg_swatch_list" class="color-swatch-list"></div>
+              </div>
             </div>
-          </fieldset>
+          </div>
 
-          <div id="bg_color_wrap" class="bg-color-wrap">
+          <div id="bg_group" class="field-group">
+            <label for="bg_wheel_picker_btn" class="field-label">Background</label>
             <div id="bg_color_bar" class="color-bar">
-              <button
-                id="bg_color_dropdown_btn"
-                class="color-trigger"
-                type="button"
-                aria-expanded="false"
-                aria-controls="color_popover"
-              >
-                <span id="bg_swatch_dot" class="color-dot" aria-hidden="true"></span>
-                <span class="color-trigger-label">Pick color</span>
-                <svg class="chevron-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
-                  <path d="M4 6l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path>
-                </svg>
-              </button>
-
-              <input
-                id="bg_hex_input"
-                class="hex-input"
-                type="text"
-                value="#FFFFFF"
-                maxlength="7"
-                autocomplete="off"
-                autocorrect="off"
-                autocapitalize="none"
-                spellcheck="false"
-                placeholder="#FFFFFF"
-                aria-label="Background hex color code"
-                aria-invalid="false"
-                data-error="bg_hex_error"
-              >
+              <div id="bg_swatch_strip" class="color-swatch-strip" role="group" aria-label="Background options and color suggestions">
+                <div class="color-wheel-sticky-slot">
+                  <button
+                    id="bg_wheel_picker_btn"
+                    class="color-wheel-plus-btn"
+                    type="button"
+                    aria-label="Custom background color picker"
+                    aria-expanded="false"
+                    aria-controls="color_popover"
+                  >
+                    <svg class="color-plus-icon" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                      <path d="M10 4.5v11M4.5 10h11" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"></path>
+                    </svg>
+                  </button>
+                </div>
+                <div class="color-swatch-list">
+                  <button
+                    id="bg_transparent_swatch_btn"
+                    class="color-swatch-btn color-transparent-swatch-btn"
+                    type="button"
+                    aria-label="Transparent background"
+                    aria-pressed="false"
+                  >
+                    <svg class="transparent-slash-icon" viewBox="0 0 34 34" width="34" height="34" aria-hidden="true">
+                      <line x1="6" y1="28" x2="28" y2="6" stroke="#ef4444" stroke-width="2.4" stroke-linecap="round"></line>
+                    </svg>
+                  </button>
+                  <div id="bg_swatch_list" class="color-swatch-track"></div>
+                </div>
+              </div>
             </div>
-            <div id="bg_hex_error" class="error-msg">Enter a valid hex code, for example #FFFFFF</div>
-          </div>
-
-          <p id="color_contrast_note" class="contrast-note" hidden>Low contrast between QR and background</p>
           </div>
         </div>
 
         <div id="logo_group" class="field-group" data-mobile-tool="logo">
           <div class="label-row">
             <label for="logo_upload_btn" class="field-label">Center logo</label>
-            <span class="field-meta">Max 5 MB</span>
           </div>
           <input
             id="logo_input"
@@ -292,7 +240,7 @@
                   </svg>
                 </span>
                 <img id="logo_thumb_img" class="logo-thumb" src="" alt="" width="24" height="24" hidden>
-                <span id="logo_btn_label" class="color-trigger-label">Upload logo</span>
+                <span id="logo_btn_label" class="color-trigger-label">Upload logo (Max 5MB)</span>
               </button>
               <button id="logo_edit_btn" class="logo-edit-btn" type="button" aria-label="Edit logo crop" hidden>
                 <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
@@ -303,7 +251,9 @@
             <button id="logo_remove_btn" class="secondary-btn logo-remove-btn" type="button" hidden>Remove</button>
           </div>
           <div id="logo_error" class="error-msg"></div>
+            </div>
           </div>
+        </div>
           </form>
         </div>
       </div>
@@ -349,7 +299,15 @@
     </aside>
   </main>
 
-  <div id="color_popover" class="color-popover" popover="auto" aria-label="Color picker">
+  <div id="color_popover" class="color-popover" popover="manual" aria-label="Color picker">
+    <div class="color-sheet-head">
+      <span class="color-sheet-grabber" aria-hidden="true"></span>
+      <div class="color-sheet-title-row">
+        <span id="color_sheet_title" class="color-sheet-title">QR color</span>
+        <button id="color_sheet_done_btn" class="color-sheet-done-btn" type="button">Done</button>
+      </div>
+    </div>
+
     <div class="popover-head">
       <div id="wheel_preview_bar" class="wheel-preview-bar" aria-hidden="true"></div>
       <input
@@ -394,9 +352,10 @@
         <path d="M4.25 4.75h11.5a1.5 1.5 0 0 1 1.5 1.5v7.5a1.5 1.5 0 0 1-1.5 1.5H4.25a1.5 1.5 0 0 1-1.5-1.5v-7.5a1.5 1.5 0 0 1 1.5-1.5Zm1.75 8.5 3.1-3.4a.75.75 0 0 1 1.12.02l1.95 2.28 1.55-1.55a.75.75 0 0 1 1.06 0l1.22 1.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"></path>
         <circle cx="7" cy="8" r="1" fill="currentColor"></circle>
       </svg>
+      <span class="export-loading-spinner" aria-hidden="true"></span>
       <span class="export-option-text">
         <span class="export-option-title">Save as PNG</span>
-        <span class="export-option-meta">High-res raster · 300 DPI</span>
+        <span id="export_png_meta" class="export-option-meta">High-res raster · 300 DPI</span>
       </span>
     </button>
 
@@ -404,11 +363,29 @@
       <svg class="export-option-icon" viewBox="0 0 20 20" width="18" height="18" aria-hidden="true">
         <path d="m7.25 6.5-3.5 3.5 3.5 3.5m5.5-7 3.5 3.5-3.5 3.5M11 4.75l-2 10.5" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round"></path>
       </svg>
+      <span class="export-loading-spinner" aria-hidden="true"></span>
       <span class="export-option-text">
         <span class="export-option-title">Save as SVG</span>
-        <span class="export-option-meta">Scalable vector graphic</span>
+        <span id="export_svg_meta" class="export-option-meta">Scalable vector graphic</span>
       </span>
     </button>
+  </div>
+
+  <div id="contrast_snackbar" class="contrast-snackbar" popover="manual" role="status" aria-live="polite" aria-hidden="true">
+    <span id="contrast_snackbar_text" class="contrast-snackbar-text">Low contrast</span>
+    <button
+      id="contrast_fix_btn"
+      class="contrast-fix-btn"
+      type="button"
+      aria-expanded="false"
+      aria-controls="contrast_fix_popover"
+    >Click to fix</button>
+  </div>
+
+  <div id="contrast_fix_popover" class="contrast-fix-popover" popover="manual" aria-label="Contrast adjustment options">
+    <button id="fix_fg_color_btn" class="contrast-fix-option" type="button">Adjust QR color</button>
+    <button id="fix_bg_color_btn" class="contrast-fix-option" type="button">Adjust background color</button>
+    <button id="fix_both_color_btn" class="contrast-fix-option" type="button">Adjust both colors</button>
   </div>
 
   <dialog id="logo_editor_dialog" class="logo-dialog" aria-labelledby="logo_dialog_title">
