@@ -274,6 +274,7 @@ def _prepare_qr_context(
     logo=None,
     box_size=EXPORT_BOX_SIZE,
     include_contrast=False,
+    has_logo_override=False,
 ):
     normalized_style = normalize_style(style)
     preferred_ec = normalize_error_correction(error_correction)
@@ -284,7 +285,7 @@ def _prepare_qr_context(
     )
     encoded_url = normalize_and_validate_url(raw_url)
     logo_rgba, logo_digest = decode_logo_image(logo)
-    has_logo = logo_rgba is not None
+    has_logo = bool(has_logo_override) or logo_rgba is not None
 
     chosen_contrast = None
     if include_contrast and normalized_bg_color is not None:
@@ -299,8 +300,14 @@ def _prepare_qr_context(
         has_logo=has_logo,
         box_size=box_size,
     )
+    logo_box = ""
     if has_logo:
         clear_center_modules(qr)
+        offset_mod, clear_modules = compute_logo_clear_box(qr)
+        total_mod = qr.modules_count + qr.border * 2
+        box_pos_pct = ((qr.border + offset_mod) / total_mod) * 100.0
+        box_size_pct = (clear_modules / total_mod) * 100.0
+        logo_box = f"{box_pos_pct:.4f},{box_size_pct:.4f}"
 
     host_slug = sanitize_host_slug(urlparse(encoded_url).hostname)
     return {
@@ -315,6 +322,7 @@ def _prepare_qr_context(
         "logo_rgba": logo_rgba,
         "logo_digest": logo_digest,
         "has_logo": has_logo,
+        "logo_box": logo_box,
         "host_slug": host_slug,
     }
 
@@ -344,7 +352,7 @@ def _render_styled_qr_pil(ctx):
             styled_img.convert("L"), black=ctx["color"], white=ctx["bg_color"]
         )
 
-    if ctx["has_logo"]:
+    if ctx["has_logo"] and ctx["logo_rgba"] is not None:
         final_img.box_size = bs
         final_img = composite_center_logo(final_img, qr, ctx["logo_rgba"], bg_color=ctx["bg_color"])
     return final_img
@@ -397,6 +405,7 @@ def _render_png_asset(
     box_size,
     include_contrast,
     save_kwargs,
+    has_logo_override=False,
 ):
     ctx = _prepare_qr_context(
         raw_url=raw_url,
@@ -408,6 +417,7 @@ def _render_png_asset(
         logo=logo,
         box_size=box_size,
         include_contrast=include_contrast,
+        has_logo_override=has_logo_override,
     )
     final_img = _render_styled_qr_pil(ctx)
     buffer = io.BytesIO()
@@ -423,15 +433,31 @@ def render_qr_preview_bytes(
     bg_mode="filled",
     bg_color=DEFAULT_BG_COLOR,
     logo=None,
+    preview_mask=False,
+    has_logo=False,
 ):
+    effective_color = "#000000" if preview_mask else color
+    effective_bg_mode = "transparent" if preview_mask else bg_mode
+    effective_logo = None if preview_mask else logo
     ctx, _, png_bytes = _render_png_asset(
-        raw_url, style, error_correction, color, bg_mode, bg_color, logo, PREVIEW_BOX_SIZE, False, {"compress_level": 1}
+        raw_url,
+        style,
+        error_correction,
+        effective_color,
+        effective_bg_mode,
+        bg_color,
+        effective_logo,
+        PREVIEW_BOX_SIZE,
+        False,
+        {"compress_level": 1},
+        has_logo_override=bool(preview_mask and has_logo),
     )
     return {
         "png_bytes": png_bytes,
         "url": ctx["encoded_url"],
         "style": ctx["style"],
         "filename": f"qr-{ctx['host_slug']}-{ctx['style']}.png",
+        "logo_box": ctx["logo_box"],
     }
 
 

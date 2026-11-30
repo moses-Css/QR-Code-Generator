@@ -33,13 +33,16 @@ const previewPane = document.querySelector(".preview-pane");
 const sidebarPane = document.querySelector(".sidebar-pane");
 const form = document.getElementById("qr_form");
 const urlInput = document.getElementById("url_input");
+const pasteUrlBtn = document.getElementById("paste_url_btn");
 const clearUrlBtn = document.getElementById("clear_url_btn");
 const urlError = document.getElementById("url_error");
 const generateBtn = document.getElementById("generate_btn");
 const qrStage = document.getElementById("qr_stage");
 const qrFrame = document.querySelector(".qr-frame");
 const qrEmptyState = document.getElementById("qr_empty_state");
-const qrPreviewImg = document.getElementById("qr_preview_img");
+const qrPreviewStage = document.getElementById("qr_preview_stage");
+const qrPreviewMask = document.getElementById("qr_preview_mask");
+const qrLogoOverlay = document.getElementById("qr_logo_overlay");
 const qrAsciiLoader = document.getElementById("qr_ascii_loader");
 const qrAsciiMatrix = document.getElementById("qr_ascii_matrix");
 const qrResultMeta = document.getElementById("qr_result_meta");
@@ -113,6 +116,7 @@ let activeController = null;
 let requestSeq = 0;
 let hasEditedUrl = false;
 let announceTimer = null;
+let pasteHintTimer = null;
 let copyResetTimer = null;
 let fgHex = "#111827";
 let bgHex = "#ffffff";
@@ -123,14 +127,9 @@ const hsbByTarget = {
   bg: { h: 0, s: 0, b: 100 },
 };
 let isDraggingSv = false;
-let previewInFlight = false;
-let pendingPreview = null;
-let previewSession = 0;
-let lastObjectUrl = "";
 let resultObjectUrl = "";
 let resultFilename = "qr-code.png";
 let activeExportTrigger = null;
-let snackbarTrayRaf = 0;
 let snackbarGlideTimer = null;
 let isExporting = false;
 let activeLogoDataUrl = "";
@@ -405,7 +404,8 @@ const syncPopoverVisuals = (target = activeColorTarget) => {
 const syncColorUI = (target = activeColorTarget, source = "picker") => {
   const hsb = hsbByTarget[target];
   const { r, g, b } = hsbToRgb(hsb.h, hsb.s, hsb.b);
-  setTargetHex(target, rgbToHex(r, g, b));
+  const nextHex = rgbToHex(r, g, b);
+  setTargetHex(target, nextHex);
 
   if (source === "init") {
     renderSwatchStrip(target);
@@ -413,14 +413,17 @@ const syncColorUI = (target = activeColorTarget, source = "picker") => {
     syncSwatchSelection(target);
   }
 
+  if (target === "fg" && qrPreviewStage) {
+    qrPreviewStage.style.setProperty("--qr-fg-color", nextHex);
+  }
   if (target === activeColorTarget) {
     syncPopoverVisuals(target);
   }
   syncBackgroundAndContrastUI();
 };
 
-const buildPreviewCacheKey = (urlStr, style, colorHex) =>
-  `${String(urlStr || "").trim()}|${style}|${String(colorHex || "#111827").toLowerCase()}|${logoRevision}`;
+const buildPreviewCacheKey = (urlStr, style) =>
+  `${String(urlStr || "").trim()}|${style}|${logoRevision}`;
 
 const buildExportCacheKey = (urlStr, style, colorHex, bgModeVal, bgColorHex) => {
   const bgKey = bgModeVal === "transparent" ? "transparent" : String(bgColorHex || "#ffffff").toLowerCase();
@@ -461,17 +464,31 @@ const clearValidationError = () => {
   announcePolite("");
 };
 
-const syncSidebarFocusMetrics = () => {
-  if (sidebarPane) {
-    appLayout.style.setProperty("--sidebar-focus-w", `${sidebarPane.offsetWidth}px`);
-    appLayout.style.setProperty("--sidebar-focus-h", `${sidebarPane.offsetHeight}px`);
-  }
-  if (mobileTopbar) {
-    appLayout.style.setProperty("--topbar-focus-h", `${mobileTopbar.offsetHeight}px`);
-  }
+const syncToolbarRevealMetric = () => {
   if (mobileToolbar) {
     appLayout.style.setProperty("--toolbar-reveal-h", `${mobileToolbar.offsetHeight}px`);
   }
+};
+
+const syncQrFocusTransform = (resetBeforeMeasure = false) => {
+  if (!qrFrame) return;
+  if (resetBeforeMeasure) {
+    qrFrame.style.transform = "none";
+  }
+  const rect = qrFrame.getBoundingClientRect();
+  if (resetBeforeMeasure) {
+    qrFrame.style.transform = "";
+  }
+  if (!rect.width || !rect.height) return;
+  const targetMax = mobileQuery.matches
+    ? Math.min(336, window.innerWidth * 0.84, window.innerHeight * 0.52)
+    : Math.min(448, window.innerWidth * 0.78, window.innerHeight * 0.72);
+  const scale = clamp(targetMax / rect.width, 1, 1.85);
+  const dx = window.innerWidth / 2 - (rect.left + rect.width / 2);
+  const dy = window.innerHeight / 2 - (rect.top + rect.height / 2);
+  qrFrame.style.setProperty("--focus-dx", `${dx.toFixed(1)}px`);
+  qrFrame.style.setProperty("--focus-dy", `${dy.toFixed(1)}px`);
+  qrFrame.style.setProperty("--focus-scale", scale.toFixed(4));
 };
 
 const syncLayoutInertState = () => {
@@ -525,6 +542,10 @@ const animateMobileTray = (mutateFn) => {
 
   const startHeight = mobileTrayClip.getBoundingClientRect().height;
   const startOpacity = getComputedStyle(mobileTrayClip).opacity;
+  const snackbarOpenBefore =
+    contrastSnackbar && contrastSnackbar.matches(":popover-open") && !colorPopover.matches(":popover-open");
+  const prevPaneBottom = snackbarOpenBefore && previewPane ? previewPane.getBoundingClientRect().bottom : 0;
+
   mobileTrayClip.style.transition = "none";
   mobileTrayClip.style.height = `${startHeight}px`;
   mobileTrayClip.style.opacity = startOpacity;
@@ -540,21 +561,14 @@ const animateMobileTray = (mutateFn) => {
   mobileTrayClip.style.height = `${targetHeight}px`;
   mobileTrayClip.style.opacity = shouldBeOpen ? "1" : "0";
 
-  if (snackbarTrayRaf) {
-    cancelAnimationFrame(snackbarTrayRaf);
-    snackbarTrayRaf = 0;
-  }
-  if (contrastSnackbar && contrastSnackbar.matches(":popover-open") && !colorPopover.matches(":popover-open")) {
-    const startTime = performance.now();
-    const tickSnackbar = (now) => {
-      positionContrastSnackbar(false);
-      if (now - startTime < 400 && mobileTrayClip && !colorPopover.matches(":popover-open")) {
-        snackbarTrayRaf = requestAnimationFrame(tickSnackbar);
-      } else {
-        snackbarTrayRaf = 0;
-      }
-    };
-    snackbarTrayRaf = requestAnimationFrame(tickSnackbar);
+  if (snackbarOpenBefore && prevPaneBottom > 0) {
+    const nextPaneBottom = prevPaneBottom - (targetHeight - startHeight);
+    clearTimeout(snackbarGlideTimer);
+    contrastSnackbar.classList.add("is-sheet-glide");
+    contrastSnackbar.style.bottom = `${Math.max(10, window.innerHeight - nextPaneBottom + 10)}px`;
+    snackbarGlideTimer = setTimeout(() => {
+      contrastSnackbar.classList.remove("is-sheet-glide");
+    }, 360);
   }
 };
 
@@ -592,13 +606,16 @@ const toggleMobileTool = (toolName) => {
   activateMobileTool(toolName);
 };
 
+const parseLogoBoxHeader = (rawHeader) => {
+  if (!rawHeader) return null;
+  const [posRaw, sizeRaw] = rawHeader.split(",");
+  const pos = Number(posRaw);
+  const size = Number(sizeRaw);
+  if (!Number.isFinite(pos) || !Number.isFinite(size) || size <= 0) return null;
+  return { posPct: `${pos}%`, sizePct: `${size}%` };
+};
+
 const renderResult = (blob, meta) => {
-  previewSession += 1;
-  pendingPreview = null;
-  if (lastObjectUrl) {
-    URL.revokeObjectURL(lastObjectUrl);
-    lastObjectUrl = "";
-  }
   if (resultObjectUrl) {
     URL.revokeObjectURL(resultObjectUrl);
     resultObjectUrl = "";
@@ -606,14 +623,24 @@ const renderResult = (blob, meta) => {
   const nextUrl = URL.createObjectURL(blob);
   resultObjectUrl = nextUrl;
   activeUrl = meta.url;
-  qrPreviewImg.src = nextUrl;
-  qrPreviewImg.alt = `QR code for ${meta.url} in ${meta.style} style`;
-  qrPreviewImg.hidden = false;
+  qrPreviewStage.style.setProperty("--qr-fg-color", fgHex);
+  qrPreviewMask.style.setProperty("--qr-mask-url", `url("${nextUrl}")`);
+  qrPreviewStage.setAttribute("aria-label", `QR code for ${meta.url} in ${meta.style} style`);
+  if (meta.logoBox && activeLogoDataUrl) {
+    qrLogoOverlay.style.setProperty("--logo-box-pos", meta.logoBox.posPct);
+    qrLogoOverlay.style.setProperty("--logo-box-size", meta.logoBox.sizePct);
+    qrLogoOverlay.src = activeLogoDataUrl;
+    qrLogoOverlay.hidden = false;
+  } else {
+    qrLogoOverlay.src = "";
+    qrLogoOverlay.hidden = true;
+  }
+  qrPreviewStage.hidden = false;
   qrEmptyState.hidden = true;
   const wasGenerated = appLayout.classList.contains("has-qr");
   qrStage.classList.add("has-result");
   if (!wasGenerated) {
-    syncSidebarFocusMetrics();
+    syncToolbarRevealMetric();
     animateMobileTray(() => {
       appLayout.classList.add("has-qr");
       exitMobileEditingState();
@@ -638,7 +665,6 @@ const renderResult = (blob, meta) => {
 const requestQrGeneration = async (
   rawUrl,
   style,
-  colorHex = fgHex,
   focusOnError = false,
   showLoading = true,
   lockGenerateBtn = true
@@ -649,7 +675,7 @@ const requestQrGeneration = async (
   const controller = new AbortController();
   activeController = controller;
   const currentSeq = ++requestSeq;
-  const cacheKey = buildPreviewCacheKey(rawUrl, style, colorHex);
+  const cacheKey = buildPreviewCacheKey(rawUrl, style);
   const cached = qrPreviewCache.get(cacheKey);
 
   if (cached) {
@@ -674,10 +700,8 @@ const requestQrGeneration = async (
       body: JSON.stringify({
         url: rawUrl,
         style,
-        color: colorHex,
-        bg_mode: "transparent",
-        bg_color: null,
-        logo: activeLogoDataUrl || null,
+        preview_mask: true,
+        has_logo: Boolean(activeLogoDataUrl),
       }),
       signal: controller.signal,
     });
@@ -707,18 +731,16 @@ const requestQrGeneration = async (
     }
     const resolvedStyle = response.headers.get("X-QR-Style") || style;
     const resolvedFilename = response.headers.get("X-QR-Filename") || `qr-${resolvedStyle}.png`;
+    const logoBox = parseLogoBoxHeader(response.headers.get("X-QR-Logo-Box"));
 
     clearValidationError();
-    const resultMeta = { url: resolvedUrl, style: resolvedStyle, filename: resolvedFilename };
+    const resultMeta = { url: resolvedUrl, style: resolvedStyle, filename: resolvedFilename, logoBox };
     qrPreviewCache.set(cacheKey, { blob, meta: resultMeta });
-    const resolvedKey = buildPreviewCacheKey(resolvedUrl, resolvedStyle, colorHex);
+    const resolvedKey = buildPreviewCacheKey(resolvedUrl, resolvedStyle);
     if (resolvedKey !== cacheKey) {
       qrPreviewCache.set(resolvedKey, { blob, meta: resultMeta });
     }
     renderResult(blob, resultMeta);
-    if (!qrPreviewImg.hidden && typeof qrPreviewImg.decode === "function") {
-      await qrPreviewImg.decode().catch(() => {});
-    }
   } catch (err) {
     if ((err && err.name === "AbortError") || currentSeq !== requestSeq) return;
     showValidationError("Unable to connect to generator service. Try again.", true);
@@ -730,64 +752,12 @@ const requestQrGeneration = async (
   }
 };
 
-const flushLivePreview = async () => {
-  if (previewInFlight || !pendingPreview) return;
-  const job = pendingPreview;
-  pendingPreview = null;
-  previewInFlight = true;
-  const jobSession = previewSession;
-  try {
-    const response = await fetch("/api/preview", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(job),
-    });
-    if (!response.ok || jobSession !== previewSession) return;
-    const blob = await response.blob();
-    if (jobSession !== previewSession) return;
-    const nextUrl = URL.createObjectURL(blob);
-    const prevUrl = lastObjectUrl;
-    lastObjectUrl = nextUrl;
-    qrPreviewImg.src = nextUrl;
-    if (prevUrl) {
-      URL.revokeObjectURL(prevUrl);
-    }
-  } catch {
-  } finally {
-    previewInFlight = false;
-    if (pendingPreview) {
-      flushLivePreview();
-    }
-  }
-};
-
-const scheduleQrRefreshForColor = (immediate = false, target = activeColorTarget) => {
-  if (!activeUrl || target === "bg") return;
-  const targetUrl = resolveEffectiveUrl();
-  if (immediate) {
-    pendingPreview = null;
-    previewSession += 1;
-    requestQrGeneration(targetUrl, getSelectedStyle(), fgHex, false, false);
-    return;
-  }
-  pendingPreview = {
-    url: targetUrl,
-    style: getSelectedStyle(),
-    color: fgHex,
-    bg_mode: "transparent",
-    bg_color: null,
-    logo: activeLogoDataUrl || null,
-  };
-  flushLivePreview();
-};
-
-const applyHexString = (rawHex, target, source, commitImmediate = false) => {
+const applyHexString = (rawHex, target, source) => {
   const parsed = parseHexColor(rawHex);
   if (!parsed) return false;
   const { r, g, b } = hexToRgb(parsed);
   hsbByTarget[target] = rgbToHsb(r, g, b, hsbByTarget[target].h);
   syncColorUI(target, source);
-  scheduleQrRefreshForColor(commitImmediate, target);
   return true;
 };
 
@@ -843,7 +813,6 @@ const updateFromSvPointer = (clientX, clientY) => {
   hsb.s = Math.round(clamp((clientX - rect.left) / rect.width, 0, 1) * 100);
   hsb.b = Math.round((1 - clamp((clientY - rect.top) / rect.height, 0, 1)) * 100);
   syncColorUI(activeColorTarget, "picker");
-  scheduleQrRefreshForColor(false);
 };
 
 colorSvArea.addEventListener("pointerdown", (event) => {
@@ -866,7 +835,6 @@ const endSvDrag = () => {
   colorSvArea.classList.remove("is-dragging");
   document.body.classList.remove("is-picking-color");
   recordColorHistory(activeColorTarget, getTargetHex(activeColorTarget));
-  scheduleQrRefreshForColor(true);
 };
 
 colorSvArea.addEventListener("pointerup", endSvDrag);
@@ -887,20 +855,17 @@ colorSvArea.addEventListener("keydown", (event) => {
   hsb.s = clamp(hsb.s + delta[0], 0, 100);
   hsb.b = clamp(hsb.b + delta[1], 0, 100);
   syncColorUI(activeColorTarget, "picker");
-  scheduleQrRefreshForColor(true);
 });
 
 colorHueSlider.addEventListener("input", () => {
   hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
   syncColorUI(activeColorTarget, "picker");
-  scheduleQrRefreshForColor(false);
 });
 
 colorHueSlider.addEventListener("change", () => {
   hsbByTarget[activeColorTarget].h = Number(colorHueSlider.value) % 360;
   syncColorUI(activeColorTarget, "picker");
   recordColorHistory(activeColorTarget, getTargetHex(activeColorTarget));
-  scheduleQrRefreshForColor(true);
 });
 
 if (popoverHexInput) {
@@ -1135,8 +1100,54 @@ exportPngBtn?.addEventListener("click", () => exportQrAsset("png"));
 exportSvgBtn?.addEventListener("click", () => exportQrAsset("svg"));
 
 const syncUrlClearBtn = () => {
-  clearUrlBtn.hidden = urlInput.value.length === 0;
+  const hasValue = urlInput.value.length > 0;
+  clearUrlBtn.hidden = !hasValue;
+  if (pasteUrlBtn) {
+    pasteUrlBtn.hidden = hasValue;
+  }
 };
+
+const showPasteFeedback = (label, message) => {
+  if (!pasteUrlBtn) return;
+  const labelEl = pasteUrlBtn.querySelector("span");
+  if (!labelEl) return;
+  clearTimeout(pasteHintTimer);
+  labelEl.textContent = label;
+  announcePolite(message);
+  pasteHintTimer = setTimeout(() => {
+    labelEl.textContent = "Paste";
+  }, 1600);
+};
+
+pasteUrlBtn?.addEventListener("click", async () => {
+  if (!navigator.clipboard?.readText) {
+    urlInput.focus();
+    showPasteFeedback("Ctrl+V", "Press Ctrl+V to paste a link.");
+    return;
+  }
+  try {
+    const clipText = (await navigator.clipboard.readText()).trim();
+    if (!clipText) {
+      urlInput.focus();
+      showPasteFeedback("Empty", "Clipboard is empty.");
+      return;
+    }
+    urlInput.value = clipText;
+    hasEditedUrl = true;
+    syncUrlClearBtn();
+    const errorMsg = validateClientUrl(clipText);
+    if (errorMsg) {
+      showValidationError(errorMsg, true);
+    } else {
+      clearValidationError();
+      announcePolite("Link pasted.");
+    }
+    urlInput.focus();
+  } catch {
+    urlInput.focus();
+    showPasteFeedback("Ctrl+V", "Clipboard permission denied. Press Ctrl+V to paste.");
+  }
+});
 
 urlInput.addEventListener("input", () => {
   hasEditedUrl = true;
@@ -1209,7 +1220,7 @@ form.addEventListener("submit", (event) => {
     return;
   }
   clearValidationError();
-  requestQrGeneration(urlInput.value.trim() || DEFAULT_DEV_URL, getSelectedStyle(), fgHex, true, true);
+  requestQrGeneration(urlInput.value.trim() || DEFAULT_DEV_URL, getSelectedStyle(), true, true);
 });
 
 styleRadios.forEach((radio) => {
@@ -1217,7 +1228,7 @@ styleRadios.forEach((radio) => {
     if (!radio.checked) return;
     radio.closest(".style-option")?.scrollIntoView({ block: "nearest", inline: "nearest", container: "nearest" });
     if (!activeUrl) return;
-    requestQrGeneration(resolveEffectiveUrl(), radio.value, fgHex, false, true, false);
+    requestQrGeneration(resolveEffectiveUrl(), radio.value, false, true, false);
   });
 });
 
@@ -1274,6 +1285,7 @@ const logoEditor = createLogoEditor({
   cropSourceImg: document.getElementById("crop_source_img"),
   cropFrame: document.getElementById("crop_frame"),
   zoomSlider: document.getElementById("crop_zoom_slider"),
+  fitBtn: document.getElementById("crop_fit_btn"),
   cancelBtn: document.getElementById("logo_dialog_cancel_btn"),
   applyBtn: document.getElementById("logo_dialog_apply_btn"),
   logoInput,
@@ -1288,9 +1300,9 @@ const logoEditor = createLogoEditor({
     syncLogoUI(shortName);
 
     if (activeUrl) {
-      requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), fgHex, false, true, false);
+      requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), false, true, false);
     } else if (generateIfEmpty) {
-      requestQrGeneration(resolveEffectiveUrl(DEFAULT_DEV_URL), getSelectedStyle(), fgHex, false, true);
+      requestQrGeneration(resolveEffectiveUrl(DEFAULT_DEV_URL), getSelectedStyle(), false, true);
     } else {
       announcePolite("Center logo ready.");
     }
@@ -1321,14 +1333,14 @@ logoRemoveBtn.addEventListener("click", () => {
   clearLogoError();
   syncLogoUI();
   if (activeUrl) {
-    requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), fgHex, false, true, false);
+    requestQrGeneration(resolveEffectiveUrl(), getSelectedStyle(), false, true, false);
   }
 });
 
 const enterQrFocusMode = (pushHistory = true) => {
   if (!appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-qr-focused")) return;
   closeFloatingPopovers();
-  syncSidebarFocusMetrics();
+  syncQrFocusTransform(false);
   appLayout.classList.add("is-qr-focused");
   syncLayoutInertState();
   syncBackgroundAndContrastUI();
@@ -1341,7 +1353,6 @@ const enterQrFocusMode = (pushHistory = true) => {
 
 const exitQrFocusMode = (syncHistory = true) => {
   if (!appLayout.classList.contains("is-qr-focused")) return;
-  syncSidebarFocusMetrics();
   appLayout.classList.remove("is-qr-focused");
   syncLayoutInertState();
   syncBackgroundAndContrastUI();
@@ -1418,8 +1429,9 @@ window.addEventListener("resize", () => {
     mobileTrayClip.style.opacity = "";
   }
   syncLayoutInertState();
-  if (!appLayout.classList.contains("has-qr") || appLayout.classList.contains("is-qr-focused")) {
-    syncSidebarFocusMetrics();
+  syncToolbarRevealMetric();
+  if (appLayout.classList.contains("is-qr-focused")) {
+    syncQrFocusTransform(true);
   }
   if (colorPopover.matches(":popover-open")) {
     positionColorPopover();
@@ -1441,10 +1453,6 @@ window.addEventListener("pagehide", () => {
   qrPreviewCache.clear();
   qrExportPngCache.clear();
   qrSvgCache.clear();
-  if (lastObjectUrl) {
-    URL.revokeObjectURL(lastObjectUrl);
-    lastObjectUrl = "";
-  }
   if (resultObjectUrl) {
     URL.revokeObjectURL(resultObjectUrl);
     resultObjectUrl = "";
@@ -1457,7 +1465,7 @@ const initBgRgb = hexToRgb(bgHex);
 hsbByTarget.bg = rgbToHsb(initBgRgb.r, initBgRgb.g, initBgRgb.b, 0);
 syncColorUI("bg", "init");
 syncColorUI("fg", "init");
-syncSidebarFocusMetrics();
+syncToolbarRevealMetric();
 syncLayoutInertState();
 void appLayout.offsetHeight;
 appLayout.classList.add("is-motion-ready");

@@ -100,7 +100,7 @@ export const createAsciiLoader = ({ qrStage, qrAsciiLoader, qrAsciiMatrix, reduc
       timer = setInterval(() => {
         tick = (tick + 1) % 120;
         renderFrame(tick, style);
-      }, 65);
+      }, 95);
     }
   };
 

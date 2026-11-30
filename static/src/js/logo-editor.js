@@ -11,6 +11,7 @@ export const createLogoEditor = ({
   cropSourceImg,
   cropFrame,
   zoomSlider,
+  fitBtn,
   cancelBtn,
   applyBtn,
   logoInput,
@@ -106,6 +107,21 @@ export const createLogoEditor = ({
       cropState.imgX = frameLeft + (frameSize - imgW) / 2;
       cropState.imgY = frameTop + (frameSize - imgH) / 2;
     }
+    renderCropImage();
+  };
+
+  const fitImage = () => {
+    if (!cropState.image || cropState.baseScale <= 0) return;
+    const containScale = Math.min(
+      cropState.frameSize / cropState.image.naturalWidth,
+      cropState.frameSize / cropState.image.naturalHeight
+    );
+    const fitZoom = containScale / cropState.baseScale;
+    cropState.zoom = clamp(fitZoom, cropState.minZoom, cropState.maxZoom);
+    const { imgW, imgH } = getScaledImageSize();
+    cropState.imgX = cropState.frameLeft + (cropState.frameSize - imgW) / 2;
+    cropState.imgY = cropState.frameTop + (cropState.frameSize - imgH) / 2;
+    clampImagePosition();
     renderCropImage();
   };
 
@@ -233,6 +249,9 @@ export const createLogoEditor = ({
       requestAnimationFrame(() => {
         if (token !== cropState.loadToken || !dialog.open) return;
         cropState.image = img;
+        const containRatio =
+          Math.min(img.naturalWidth, img.naturalHeight) / Math.max(img.naturalWidth, img.naturalHeight);
+        cropState.minZoom = clamp(Math.min(0.5, Number((containRatio * 0.9).toFixed(2))), 0.1, 0.5);
         zoomSlider.min = String(cropState.minZoom);
         zoomSlider.max = String(cropState.maxZoom);
 
@@ -356,6 +375,8 @@ export const createLogoEditor = ({
     const centerY = cropState.frameTop + cropState.frameSize / 2;
     setZoomAroundPoint(Number(zoomSlider.value), centerX, centerY);
   });
+
+  fitBtn?.addEventListener("click", fitImage);
 
   applyBtn.addEventListener("click", () => {
     if (!cropState.image) return;

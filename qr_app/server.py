@@ -82,7 +82,7 @@ class QRHandlerMixin:
         self.end_headers()
         self.wfile.write(data)
 
-    def _send_qr_asset(self, asset_bytes, content_type, url, style, filename):
+    def _send_qr_asset(self, asset_bytes, content_type, url, style, filename, logo_box=""):
         self.send_response(HTTPStatus.OK)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(asset_bytes)))
@@ -90,6 +90,8 @@ class QRHandlerMixin:
         self.send_header("X-QR-Url", quote(url, safe=""))
         self.send_header("X-QR-Style", style)
         self.send_header("X-QR-Filename", filename)
+        if logo_box:
+            self.send_header("X-QR-Logo-Box", logo_box)
         self.end_headers()
         self.wfile.write(asset_bytes)
 
@@ -174,13 +176,18 @@ class QRHandlerMixin:
 
         try:
             if req_path == "/api/preview":
-                preview_data = render_qr_preview_bytes(**render_kwargs)
+                preview_data = render_qr_preview_bytes(
+                    **render_kwargs,
+                    preview_mask=bool(payload.get("preview_mask")),
+                    has_logo=bool(payload.get("has_logo")),
+                )
                 self._send_qr_asset(
                     preview_data["png_bytes"],
                     "image/png",
                     preview_data["url"],
                     preview_data["style"],
                     preview_data["filename"],
+                    logo_box=preview_data.get("logo_box", ""),
                 )
                 return
 
