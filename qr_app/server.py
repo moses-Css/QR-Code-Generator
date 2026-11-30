@@ -108,7 +108,7 @@ class QRRequestHandler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         req_path = parsed.path
 
-        if req_path in ("/", "/views/index.html"):
+        if req_path in ("/", "/views/index.html", "/api/index"):
             self.send_file(VIEWS_DIR / "index.html", content_type="text/html", no_store=True)
             return
 

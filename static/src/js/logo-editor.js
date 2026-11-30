@@ -360,7 +360,7 @@ export const createLogoEditor = ({
   applyBtn.addEventListener("click", () => {
     if (!cropState.image) return;
     const { imgW, imgH } = getScaledImageSize();
-    const targetSize = 1024;
+    const targetSize = 512;
     const outScale = targetSize / cropState.frameSize;
 
     const canvas = document.createElement("canvas");
@@ -378,13 +378,22 @@ export const createLogoEditor = ({
       imgH * outScale
     );
 
+    const pngUrl = canvas.toDataURL("image/png");
+    let dataUrl = pngUrl;
+    if (pngUrl.length > 1200000) {
+      const webpUrl = canvas.toDataURL("image/webp", 0.92);
+      if (webpUrl.startsWith("data:image/webp") && webpUrl.length < pngUrl.length) {
+        dataUrl = webpUrl;
+      }
+    }
+
     const cropNorm = {
       normX: (cropState.imgX - cropState.frameLeft) / cropState.frameSize,
       normY: (cropState.imgY - cropState.frameTop) / cropState.frameSize,
       zoom: cropState.zoom,
     };
     const result = {
-      dataUrl: canvas.toDataURL("image/png"),
+      dataUrl,
       file: cropState.file,
       fileName: cropState.fileName,
       cropNorm,
