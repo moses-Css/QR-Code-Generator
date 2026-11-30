@@ -484,7 +484,10 @@ const syncLayoutInertState = () => {
     qrAdvancedTools.inert = !hasQr && !mobileQuery.matches;
   }
   if (mobileTopbar) {
-    mobileTopbar.inert = !hasQr || isFocused;
+    mobileTopbar.inert = isFocused;
+  }
+  if (mobileExportBtn) {
+    mobileExportBtn.inert = !hasQr || isFocused;
   }
   if (mobileToolbar) {
     mobileToolbar.inert = !hasQr || isFocused;
