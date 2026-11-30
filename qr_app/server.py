@@ -33,11 +33,23 @@ def ensure_directories():
         directory.mkdir(parents=True, exist_ok=True)
 
 
-class QRRequestHandler(BaseHTTPRequestHandler):
+class QRHandlerMixin:
     server_version = "QRGenerator/1.0"
 
     def log_message(self, format, *args):
         return
+
+    def _resolve_request_path(self):
+        parsed = urlparse(self.path)
+        params = parse_qs(parsed.query)
+        req_path = parsed.path
+        if req_path == "/api/index":
+            routed = (params.get("route") or ["/"])[0]
+            parsed_routed = urlparse(routed)
+            req_path = parsed_routed.path or "/"
+            if parsed_routed.query:
+                params = parse_qs(parsed_routed.query)
+        return req_path, params
 
     def send_json(self, status, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -105,10 +117,9 @@ class QRRequestHandler(BaseHTTPRequestHandler):
         return payload
 
     def do_GET(self):
-        parsed = urlparse(self.path)
-        req_path = parsed.path
+        req_path, params = self._resolve_request_path()
 
-        if req_path in ("/", "/views/index.html", "/api/index"):
+        if req_path in ("/", "/views/index.html"):
             self.send_file(VIEWS_DIR / "index.html", content_type="text/html", no_store=True)
             return
 
@@ -117,7 +128,6 @@ class QRRequestHandler(BaseHTTPRequestHandler):
             return
 
         if req_path == "/api/download":
-            params = parse_qs(parsed.query)
             requested = (params.get("file") or [""])[0].lstrip("/")
             candidate = (BASE_DIR / requested).resolve()
             if not candidate.is_relative_to(QR_IMG_ROOT) or not candidate.is_file():
@@ -143,8 +153,8 @@ class QRRequestHandler(BaseHTTPRequestHandler):
         self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found."})
 
     def do_POST(self):
-        parsed = urlparse(self.path)
-        if parsed.path not in ("/api/generate", "/api/preview"):
+        req_path, _ = self._resolve_request_path()
+        if req_path not in ("/api/generate", "/api/preview"):
             self.send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "Not found."})
             return
 
@@ -163,7 +173,7 @@ class QRRequestHandler(BaseHTTPRequestHandler):
         }
 
         try:
-            if parsed.path == "/api/preview":
+            if req_path == "/api/preview":
                 preview_data = render_qr_preview_bytes(**render_kwargs)
                 self._send_qr_asset(
                     preview_data["png_bytes"],
@@ -204,6 +214,10 @@ class QRRequestHandler(BaseHTTPRequestHandler):
                 HTTPStatus.INTERNAL_SERVER_ERROR,
                 {"ok": False, "error": "Failed to generate QR code."},
             )
+
+
+class QRRequestHandler(QRHandlerMixin, BaseHTTPRequestHandler):
+    pass
 
 
 def run_server(host, port):

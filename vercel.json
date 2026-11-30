@@ -7,8 +7,28 @@
   },
   "rewrites": [
     {
-      "source": "/(.*)",
+      "source": "/",
       "destination": "/api/index"
+    },
+    {
+      "source": "/static/:path*",
+      "destination": "/api/index?route=/static/:path*"
+    },
+    {
+      "source": "/api/preview",
+      "destination": "/api/index?route=/api/preview"
+    },
+    {
+      "source": "/api/generate",
+      "destination": "/api/index?route=/api/generate"
+    },
+    {
+      "source": "/api/health",
+      "destination": "/api/index?route=/api/health"
+    },
+    {
+      "source": "/api/download",
+      "destination": "/api/index?route=/api/download"
     }
   ]
 }
